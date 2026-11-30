@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Smartys Player 1.5.17 auf dem LG Fernseher installieren: Developer Mode einschalten, IP herausfinden, .ipk installieren, Playlist paaren — Schritt für Schritt.">
-<title>LG webOS: Smartys Player 1.5.17 installieren — Anleitung</title>
+<meta name="description" content="Smartys Player 1.5.62 auf dem LG Fernseher installieren: Developer Mode einschalten, IP herausfinden, .ipk installieren, Playlist paaren — Schritt für Schritt.">
+<title>LG webOS: Smartys Player 1.5.62 installieren — Anleitung</title>
 <link rel="canonical" href="https://player.smartys.tech/webos-install.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="LG webOS: Smartys Player 1.5.17 installieren">
+<meta property="og:title" content="LG webOS: Smartys Player 1.5.62 installieren">
 <meta property="og:description" content="Developer Mode einschalten, IP herausfinden, .ipk installieren, Playlist paaren — Schritt für Schritt.">
 <meta property="og:url" content="https://player.smartys.tech/webos-install.html">
 <meta property="og:image" content="https://player.smartys.tech/logo.png">
@@ -64,8 +64,8 @@
 
 <article><div class="wrap">
   <div class="kicker">Anleitung · LG webOS</div>
-  <h1>Smartys Player 1.5.17 auf dem LG Fernseher installieren</h1>
-  <div class="meta">Gilt ab webOS 4.0 (Fernseher ab 2018) — auch webOS 6.0 der 2021er-Modelle, z. B. C1 · Paket: com.smartys.iptv_1.5.17_all.ipk · 419 KB</div>
+  <h1>Smartys Player 1.5.62 auf dem LG Fernseher installieren</h1>
+  <div class="meta">Gilt ab webOS 4.0 (Fernseher ab 2018) — auch webOS 6.0 der 2021er-Modelle, z. B. C1 · Paket: com.smartys.tech_1.5.62_all.ipk · 805 KB</div>
 
   <div class="note"><p><strong>Warum überhaupt Developer Mode?</strong> LG lässt Apps nur aus dem eigenen Store zu.
   Um eine eigene App zu installieren, muss der Fernseher in den Developer Mode. Solange der Dev Mode
@@ -93,7 +93,7 @@
 
   <div class="step"><span class="num">3</span><h3>IP-Adresse des TVs herausfinden</h3>
   <p>Am TV: <strong>Einstellungen → Allgemein → Netzwerk → Verbindungsstatus</strong>. Dort steht die IP,
-  zum Beispiel <code>192.168.1.50</code>.</p></div>
+  zum Beispiel <code>192.168.1.xxx</code>.</p></div>
 
   <div class="step"><span class="num">4</span><h3>Paket installieren</h3>
   <p><strong>Weg A — webOS Dev Manager (Handy, ohne Rechner):</strong> App „webOS Dev Manager"
@@ -105,11 +105,13 @@
     <li>Passcode abholen (fragt nach dem sechsstelligen Code vom TV):
       <code>npx ares-novacom --device tv --getkey</code></li>
     <li>Installieren:
-      <code>npx ares-install --device tv com.smartys.iptv_1.5.17_all.ipk</code></li>
-    <li>Starten: <code>npx ares-launch --device tv com.smartys.iptv</code></li>
+      <code>npx ares-install --device tv com.smartys.tech_1.5.62_all.ipk</code></li>
+    <li>Starten: <code>npx ares-launch --device tv com.smartys.tech</code></li>
   </ol>
   <p class="hint">Eine Installation per USB-Stick gibt es bei webOS 6 und neuer nicht mehr —
-  der Stick wird am Fernseher nicht als Installationsquelle angenommen.</p></div>
+  der Stick wird am Fernseher nicht als Installationsquelle angenommen.</p>
+  <p class="hint">Die App-Kennung lautet seit dem großen Umbau <code>com.smartys.tech</code>.
+  Eine parallel installierte ältere Fassung (<code>com.smartys.iptv</code>) kann am TV gelöscht werden.</p></div>
 
   <div class="step"><span class="num">5</span><h3>App einrichten (Pairing)</h3>
   <p>App „Smartys Player" starten. Der Freischalt-Bildschirm zeigt <strong>Player-ID</strong>,
@@ -124,7 +126,7 @@
 
   <h2>Nachsehen, welche Version läuft</h2>
   <p>In der App: <strong>Zahnrad → Über</strong>. Dort steht zum Beispiel
-  „Smartys Player 1.5.17 (webOS)". Direkt darunter zeigt die App, ob der Stillstands-Wächter aktiv ist und
+  „Smartys Player 1.5.62 (webOS)". Direkt darunter zeigt die App, ob der Stillstands-Wächter aktiv ist und
   wie oft er schon neu verbunden hat.</p>
 
   <h2>Wenn der Ton fehlt oder das Bild stehen bleibt</h2>
@@ -133,13 +135,13 @@
         ab 1.2.0 selbst löst — er verbindet nach drei Sekunden neu. Ältere Versionen können das nicht.</li>
     <li><strong>Ruckelt es:</strong> Zahnrad → <em>Puffer ändern</em>. Höher stellen (8–12 s) glättet schwache
         Leitungen, niedriger (3 s) schaltet schneller um.</li>
-    <li><strong>Schwarzes Bild bei einzelnen Sendern:</strong> Die App nutzt hls.js, bei älteren webOS-Versionen
-        automatisch natives HLS. Bleibt ein einzelner Sender schwarz, liegt es meist am Anbieter, nicht an der App.</li>
+    <li><strong>Schwarzes Bild bei einzelnen Sendern:</strong> Die App nutzt native Hardware-Wiedergabe, bei älteren webOS-Versionen
+        automatisch hls.js als Rückfall. Bleibt ein einzelner Sender schwarz, liegt es meist am Anbieter, nicht an der App.</li>
   </ul>
 
   <div class="cta-row">
-    <a class="btn gold" href="https://github.com/smartonaut/smartys-iptv-webos/releases/download/com.smartys.iptv/com.smartys.iptv_1.5.17_all.ipk">webOS 1.5.17 herunterladen (.ipk)</a>
-    <a class="btn ghost" href="/blog/webos-1-2-0.html">Was in 1.2.0 neu ist</a>
+    <a class="btn gold" href="/download/player_webos">webOS 1.5.62 herunterladen (.ipk)</a>
+    <a class="btn ghost" href="/blog/">Neuigkeiten</a>
   </div>
 </div></article>
 
