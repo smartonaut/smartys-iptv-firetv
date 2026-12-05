@@ -112,15 +112,17 @@
     <h1>Post für <span class="gold">alle Konten</span><br>in einer ruhigen Oberfläche</h1>
     <p class="lead">Der weltweit einzige grafische Client für himalaya. Schlank, dunkel, ohne Ballast — und mit einem Verbindungs-Zahnrad, das die Postfächer auch dort lässt, wo sie hingehören.</p>
     <div class="badges">
-      <span class="badge gold">Version 0.8.1</span>
+      <span class="badge gold">Version 0.4.0</span>
       <span class="badge">Windows 10/11</span>
       <span class="badge">Linux</span>
       <span class="badge">Im Browser</span>
+      <span class="badge">Deutsch / English</span>
       <span class="badge">Freie Lizenz</span>
     </div>
     <div class="cta">
-      <a class="btn gold" href="https://github.com/smartonaut/smartys-himalaya-gui/releases/download/v0.8.1/SmartysHimalayaGUI-0.8.1-Setup.exe">Windows-Installer</a>
-      <a class="btn ghost" href="https://github.com/smartonaut/smartys-himalaya-gui/releases/download/v0.8.1/smartys-himalaya-gui_0.8.1_all.deb">Linux-Paket (DEB)</a>
+      <a class="btn gold" href="https://github.com/smartonaut/smartys-himalaya-gui/releases/download/v0.4.0/SmartysHimalayaGUI-0.4.0-Setup.exe">Windows-Installer</a>
+      <a class="btn ghost" href="https://github.com/smartonaut/smartys-himalaya-gui/releases/download/v0.4.0/smartys-himalaya-gui_0.4.0_all.deb">Linux-Paket (DEB)</a>
+      <a class="btn ghost" href="https://github.com/smartonaut/smartys-himalaya-gui/releases/download/v0.4.0/smartys-himalaya-gui-0.4.0-1.noarch.rpm">Linux-Paket (RPM)</a>
     </div>
     <p class="note" style="text-align:left;margin-top:26px;">
       Diese Seite beschreibt ehrlich, was die Anwendung kann — und was noch nicht. Keine Werbeversprechen.
@@ -168,9 +170,16 @@
   </div>
 
   <h3>Linux (Debian, Ubuntu, Mint)</h3>
-  <pre><code>sudo dpkg -i smartys-himalaya-gui_0.8.1_all.deb
+  <pre><code>sudo dpkg -i smartys-himalaya-gui_0.4.0_all.deb
 sudo apt-get install -f</code></pre>
   <p>Danach steht die Anwendung im Anwendungsmenü. Zusätzlich läuft sie als Dienst im Hintergrund und ist im Browser unter <code>http://127.0.0.1:8770</code> erreichbar.</p>
+  <h3>Linux (Fedora, Red Hat, openSUSE, SLES)</h3>
+  <pre><code>sudo dnf install smartys-himalaya-gui-0.4.0-1.noarch.rpm
+# openSUSE und SLES stattdessen:
+sudo zypper install smartys-himalaya-gui-0.4.0-1.noarch.rpm</code></pre>
+  <p>Das RPM legt das Programm unter <code>/usr/share/smartys-himalaya-gui</code> ab statt in einen
+  Python-Paketordner — der heißt auf jeder Distribution anders. So läuft ein und dasselbe Paket
+  überall. Für das eigene Fenster wird WebKitGTK gebraucht, die Browser-Variante braucht nur Python.</p>
   <p>Wer lieber ohne Paket arbeitet:</p>
   <pre><code>git clone https://github.com/smartonaut/smartys-himalaya-gui
 cd smartys-himalaya-gui
@@ -215,7 +224,7 @@ python3 -m smartys_mail</code></pre>
     <ul style="margin-bottom:0;">
       <li><strong>1.</strong> Auf dem Zielrechner muss ein SSH-Server laufen</li>
       <li><strong>2.</strong> Zahnrad öffnen → <strong>Auf einem anderen Rechner (SSH)</strong> wählen</li>
-      <li><strong>3.</strong> Ziel eintragen, zum Beispiel <code>benutzer@192.0.2.10</code></li>
+      <li><strong>3.</strong> Ziel eintragen, zum Beispiel <code>benutzer@192.168.1.xxx</code></li>
       <li><strong>4.</strong> himalaya-Pfad leer lassen — die Anwendung sucht das Programm selbst (<code>command -v</code>, <code>~/.local/bin</code>, <code>~/.cargo/bin</code>, <code>/usr/local/bin</code>)</li>
       <li><strong>5.</strong> <strong>Speichern und prüfen</strong> — die Antwort zeigt sofort, wie viele Konten gefunden wurden</li>
     </ul>
@@ -238,74 +247,26 @@ ssh-copy-id benutzer@zielrechner</code></pre>
   <h2><span class="num">06</span>Versionslog</h2>
 
   <div class="version">
-    <div class="vhead"><span class="vnum">0.8.1</span><span class="vdate">21.11.2026</span><span class="badge gold">Aktuell</span></div>
+    <div class="vhead"><span class="vnum">0.4.0</span><span class="vdate">Oktober 2026</span><span class="badge gold">Aktuell</span></div>
     <ul>
-      <li><b>Virenscanner im Paket:</b> <code>Depends: clamav</code> bzw. <code>Requires: clamav</code> — apt und rpm prüfen selbst, ob er schon da ist, und holen nur, was fehlt</li>
-      <li><b>Daemon-Prüfung:</b> 5 ms statt 4,8 s je Anhang, weil die Signaturen nicht mehr bei jedem Aufruf geladen werden</li>
-      <li><b>Wichtig:</b> der Daemon meldete unlesbare Dateien als „ok" (Rückgabewert 0 trotz Fehler) — zählt jetzt als „nicht geprüft"</li>
+      <li><strong>Oberfläche auf Deutsch und Englisch</strong> — umschaltbar im Zahnrad unter „Sprache der Oberfläche“, die Wahl bleibt gespeichert. Übersetzt wird nur die Bedienung, niemals der Inhalt deiner Mails</li>
+      <li><strong>Rechtschreibprüfung beim Verfassen</strong> — Betreff und Textfeld unterstreichen falsch geschriebene Wörter (Linux braucht <code>hunspell-de</code> oder <code>hunspell-en</code>)</li>
+      <li><strong>Übersetzer</strong> — ein Knopf in der Nachrichtenansicht. Entweder ein lokales Sprachmodell über <code>ollama</code> (der Text bleibt auf dem Rechner) oder ein LibreTranslate-Dienst. Zielsprachen: Deutsch, Englisch, Französisch, Spanisch, Italienisch, Polnisch, Türkisch, Niederländisch</li>
     </ul>
   </div>
 
   <div class="version">
-    <div class="vhead"><span class="vnum">0.8.0</span><span class="vdate">21.11.2026</span></div>
+    <div class="vhead"><span class="vnum">0.3.1</span><span class="vdate">Oktober 2026</span><span class="badge">Behoben</span></div>
     <ul>
-      <li><b>Anhänge öffnen:</b> der Download holte den falschen MIME-Teil — jetzt richtig, mit Name und Größe je Anhang</li>
-      <li><b>Vorschaufenster</b> für PDF, Bilder und Text; Word &amp; Co. werden weiterhin nur geladen</li>
-      <li><b>Virenprüfung:</b> jeder Anhang läuft vor der Auslieferung durch clamav, bei einem Fund wird nichts ausgeliefert</li>
+      <li><strong>Löschen funktioniert jetzt überall:</strong> Die Anwendung sucht den Papierkorb selbst, auch wenn er beim Anbieter anders heißt als eingestellt (<code>Deleted Items</code> statt <code>Trash</code>)</li>
+      <li>Wird kein Papierkorb gefunden, erscheint ein verständlicher Hinweis statt einer kryptischen Fehlermeldung</li>
+      <li><strong>RPM-Paket</strong> für Fedora, Red Hat, openSUSE und SLES</li>
+      <li>Die Fenster-Variante startete unter Linux den Hintergrunddienst statt des Fensters und lief in eine Neustartschleife — behoben</li>
     </ul>
   </div>
 
   <div class="version">
-    <div class="vhead"><span class="vnum">0.7.1</span><span class="vdate">21.11.2026</span></div>
-    <ul>
-      <li>Logo in der installierten Fassung: die Suche kannte nur den Quellbaum, im Paket liegt es unter <code>/usr/share/icons</code> — die Kopfzeile blieb leer</li>
-    </ul>
-  </div>
-
-  <div class="version">
-    <div class="vhead"><span class="vnum">0.7.0</span><span class="vdate">21.11.2026</span></div>
-    <ul>
-      <li><b>Konto auf- und zuklappen:</b> ein Klick öffnet das Konto mit seinen Ordnern, ein zweiter Klick schließt es wieder</li>
-    </ul>
-  </div>
-
-  <div class="version">
-    <div class="vhead"><span class="vnum">0.6.0</span><span class="vdate">21.11.2026</span></div>
-    <ul>
-      <li><b>Gruppen verschieben:</b> Pfeile an der Überschrift oder die Überschrift auf eine andere Gruppe ziehen</li>
-      <li>Reihenfolge bleibt gespeichert; eine neue Gruppe hängt hinten an, statt zu verschwinden</li>
-    </ul>
-  </div>
-
-  <div class="version">
-    <div class="vhead"><span class="vnum">0.5.0</span><span class="vdate">21.11.2026</span></div>
-    <ul>
-      <li><b>Konten gruppiert:</b> Überschrift mit Trennlinie je Gruppe, abgeleitet aus der Adressdomain — neue Konten ordnen sich selbst zu</li>
-      <li><b>Konten benannt:</b> Anzeigename über der Adresse, per Stift umbenennbar (Enter speichert, Escape bricht ab)</li>
-      <li>Umbenennen ändert nur den Anzeigenamen; der Kontoname bleibt, damit Signatur-Gruppen und Ordner-Aliase gültig bleiben</li>
-      <li>Standardkonto steht in seiner Gruppe oben, danach alphabetisch</li>
-    </ul>
-  </div>
-
-  <div class="version">
-    <div class="vhead"><span class="vnum">0.4.1</span><span class="vdate">01.11.2026</span></div>
-    <ul>
-      <li>Gelesen-Markierung repariert — die Zeile verliert ihren Punkt beim Öffnen</li>
-    </ul>
-  </div>
-
-  <div class="version">
-    <div class="vhead"><span class="vnum">0.4.0</span><span class="vdate">26.10.2026</span></div>
-    <ul>
-      <li>Rechtschreibprüfung beim Verfassen</li>
-      <li>Übersetzer (lokal per ollama oder LibreTranslate)</li>
-      <li>Oberfläche auf Deutsch und Englisch</li>
-      <li>RPM-Paket für SUSE, Red Hat und Fedora</li>
-    </ul>
-  </div>
-
-  <div class="version">
-    <div class="vhead"><span class="vnum">0.1.0</span><span class="vdate">Oktober 2026</span><span class="badge">Erste Fassung</span></div>
+    <div class="vhead"><span class="vnum">0.1.0</span><span class="vdate">Oktober 2026</span><span class="badge gold">Erste Fassung</span></div>
     <ul>
       <li>Oberfläche für beliebig viele himalaya-Konten mit Ordnerbaum je Konto</li>
       <li>Konto-Assistent mit Anbieter-Erkennung — Serverdaten werden automatisch ergänzt</li>

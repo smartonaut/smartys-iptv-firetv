@@ -3,6 +3,14 @@
 Neueste Aenderungen oben. Versionen ohne eigenen Eintrag waren Zwischenbauten
 derselben Aenderungen (Versionsbump waehrend der Diagnose am Geraet).
 
+## 0.8.52 (Build 71) — 05.12.2026
+
+- **Kanalnamen-Bereinigung (`cleanDisplayTitle`):**
+  Entfernt führende internationale Länder-Tags (`[DE]`, `|TR|`, etc.) und Kürzel (`DE -`, `UK :`, etc.)
+  in der Senderliste sowie im OSD-Player.
+- **OSD-Timer:**
+  Auto-Hide-Dauer beim Senderwechsel auf 5 Sekunden angeglichen.
+
 ## 0.8.50 (Build 69) — 26.11.2026
 
 - **Kamera-Wand: Raster-Modus.** Der Server setzt alle Kameras per

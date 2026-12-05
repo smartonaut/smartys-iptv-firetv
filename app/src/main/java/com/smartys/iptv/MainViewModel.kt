@@ -601,22 +601,61 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val providers = allProviders
                 if (providers.isEmpty()) return@launch
-                val all = mutableListOf<LiveStream>()
-                val allCats = mutableListOf<Category>()
-                // Ist das Profil an eine Line gebunden, nur diese laden.
+                // Je Line einzeln laden: eine kaputte/abgelaufene Line darf
+                // niemals die anderen mitreißen (Bugfix: "Kanäle laden
+                // fehlgeschlagen" bei EINER fehlerhaften Line). Außerdem
+                // doppelte Kanäle (identische Line zweimal hinterlegt)
+                // herausfiltern — sonst crasht Compose mit "Key was already
+                // used" in den LazyColumns.
                 val boundIdx = boundProviderIndex()
+                val loaded = mutableMapOf<Int, Pair<MutableList<LiveStream>, MutableList<Category>>>()
                 providers.forEachIndexed { idx, c ->
                     if (boundIdx != null && idx != boundIdx) return@forEachIndexed
                     val a = apis.getOrNull(idx) ?: return@forEachIndexed
-                    val cats = withTimeout(30000) { a.liveCategories(c.user, c.pass) }
-                    val streams = withTimeout(60000) { a.liveStreams(c.user, c.pass) }
-                    val catNames = cats.associate { it.id to it.name }
-                    streams.forEach {
-                        it.categoryName = catNames[it.categoryId] ?: ""
-                        it.providerIndex = idx
+                    try {
+                        val cats = withTimeout(30000) { a.liveCategories(c.user, c.pass) }
+                        val streams = withTimeout(60000) { a.liveStreams(c.user, c.pass) }
+                        val catNames = cats.associate { it.id to it.name }
+                        streams.forEach {
+                            it.categoryName = catNames[it.categoryId] ?: ""
+                            it.providerIndex = idx
+                        }
+                        loaded[idx] = Pair(mutableListOf<LiveStream>().apply { addAll(streams) },
+                                mutableListOf<Category>().apply { addAll(cats) })
+                    } catch (e: Exception) {
+                        android.util.Log.w("SmartysIPTV",
+                                "loadContent: Line $idx (${c.url}) fehlgeschlagen, wird übersprungen: ${e.message}")
                     }
+                }
+                val all: MutableList<LiveStream> = mutableListOf()
+                val allCats: MutableList<Category> = mutableListOf()
+                (loaded.keys.toList().sorted()).forEach { idx ->
+                    val (streams, cats) = loaded[idx]!!
                     all.addAll(streams)
                     allCats.addAll(cats)
+                }
+                // Doppelte Kanäle/Gruppen (z.B. identische Line zweimal)
+                // rausfiltern — jeweils der erste Treffer gewinnt:
+                val seenCh = mutableSetOf<String>()
+                val seenCat = mutableSetOf<String>()
+                var di = 0
+                while (di < all.size) {
+                    if (all[di].streamId !in seenCh) { seenCh.add(all[di].streamId); di++ }
+                    else all.removeAt(di)
+                }
+                var ci = 0
+                while (ci < allCats.size) {
+                    if (allCats[ci].id !in seenCat) { seenCat.add(allCats[ci].id); ci++ }
+                    else allCats.removeAt(ci)
+                }
+                if (all.isEmpty() && allCats.isEmpty()) {
+                    // Keine einzige Line lieferbar: App bleibt lauffähig,
+                    // statt in AppState.Error zu hängen.
+                    android.util.Log.w("SmartysIPTV", "loadContent: keine Line lieferbar, App startet leer")
+                    withContextMain {
+                        state = AppState.Ready(emptyList(), emptyList())
+                    }
+                    return@launch
                 }
 
                 // Marker/Fake-Einträge rausfiltern (z.B. "##### DE ALLGEMEINES #####")

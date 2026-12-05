@@ -435,9 +435,22 @@ object XmltvEpg {
         }
     }
 
+    /** Kanalname bereinigen für die Bildschirmanzeige (entfernt internationale Länder-Präfixe). */
+    fun cleanDisplayTitle(t: String?): String {
+        if (t.isNullOrBlank()) return ""
+        var s = t.trim()
+        var prev = ""
+        while (prev != s) {
+            prev = s
+            s = s.replace(Regex("^(?:\\\\[[^\\\\]]{1,10}\\\\]|\\\\([^\\\\)]{1,10}\\\\)|\\\\|[^\\\\|]{1,10}\\\\|)\\\\s*", RegexOption.IGNORE_CASE), "")
+            s = s.replace(Regex("^[A-Za-z]{2,4}\\\\s*[-:|/•~]\\\\s*"), "")
+            s = s.replace(Regex("^[A-Za-z]{2}-(?!([A-Za-z]{3,}\\\\b))"), "")
+        }
+        return s.trim().ifEmpty { t }
+    }
+
     /** Kanalname normalisieren fürs Matching: "DE - SKY SPORT TENNIS FHD" -> "skysporttennis" */
-    fun normName(n: String): String = n.lowercase()
-        .replace("de - ", "").replace("de:", "").replace("de-", "")
+    fun normName(n: String): String = cleanDisplayTitle(n).lowercase()
         .replace("uhd", "").replace("fhd", "").replace("hd", "")
         .replace("4k", "").replace("ä", "a").replace("ö", "o").replace("ü", "u")
         .replace("ß", "ss").replace(".", "").replace(":", "").replace("+", "")

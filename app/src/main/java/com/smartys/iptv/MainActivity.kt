@@ -186,9 +186,44 @@ fun App(vm: MainViewModel = viewModel(), autoUrl: String? = null, autoUser: Stri
     val lastSeriesId = remember { mutableStateOf<String?>(null) }
     // Parental Control: PIN-Gate beim Start
     var pinUnlocked by remember { mutableStateOf(!ParentalControl.isEnabled(appCtx)) }
+    // Preview-Zustand (für Live-TV PIP-Vorschau)
+    var previewUrl by remember { mutableStateOf<String?>(null) }
+    var previewActive by remember { mutableStateOf(false) }
+    val previewPlayer = remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
+
+    // Timer für Debounce (Vorschau erst nach 600ms starten)
+    var previewTimerJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    fun startPreview(url: String) {
+        previewTimerJob?.cancel()
+        previewTimerJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+            kotlinx.coroutines.delay(600)
+            previewUrl = url
+            previewActive = true
+            if (previewPlayer.value == null) {
+                previewPlayer.value = androidx.media3.exoplayer.ExoPlayer.Builder(appCtx).build().apply {
+                    volume = 0f // Vorschau immer stumm
+                    repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
+                }
+            }
+            previewPlayer.value?.apply {
+                setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+                prepare()
+                playWhenReady = true
+            }
+        }
+    }
+
+    fun stopPreview() {
+        previewTimerJob?.cancel()
+        previewActive = false
+        previewUrl = null
+    }
+
     // Profil-Auswahl: aktives Profil (null = Picker anzeigen). Beim Start default anlegen.
     var activeProfile by remember { mutableStateOf<Profile?>(null) }
     var profilesReady by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
         // Beim App-Start direkt das aktive (Standard-)Profil wählen — kein Picker.
         // Profilwechsel bleibt über "Einstellungen -> Profil wechseln" möglich.
@@ -497,6 +532,37 @@ fun App(vm: MainViewModel = viewModel(), autoUrl: String? = null, autoUser: Stri
                     )
                     else -> {
                         Column(Modifier.fillMaxSize()) {
+
+            // ---- Preview State (Android PIP) ----
+            var previewUrl by remember { mutableStateOf<String?>(null) }
+            var previewActive by remember { mutableStateOf(false) }
+            val previewPlayer = remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
+            var previewTimerJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+            fun startPreview(url: String) {
+                previewTimerJob?.cancel()
+                previewTimerJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                    kotlinx.coroutines.delay(600)
+                    previewUrl = url
+                    previewActive = true
+                    if (previewPlayer.value == null) {
+                        previewPlayer.value = androidx.media3.exoplayer.ExoPlayer.Builder(appCtx).build().apply {
+                            volume = 0f
+                            repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
+                        }
+                    }
+                    previewPlayer.value?.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+                    previewPlayer.value?.prepare()
+                    previewPlayer.value?.play()
+                }
+            }
+
+            fun stopPreview() {
+                previewActive = false
+                previewTimerJob?.cancel()
+                previewPlayer.value?.stop()
+                previewPlayer.value = null
+            }
                             MainTabs(current = mainTab, onChange = { mainTab = it })
                             when (mainTab) {
                                 "movies" -> MovieGrid(
@@ -557,7 +623,11 @@ fun App(vm: MainViewModel = viewModel(), autoUrl: String? = null, autoUser: Stri
                                     onSelectCategory = { selectedCategory = it },
                                     onPlay = play,
                                     onOpenSettings = { showSettings = true },
-                                    onOpenEpg = { showEpg = true }
+                                    onOpenEpg = { showEpg = true },
+                                    previewActive = previewActive,
+                                    previewPlayer = previewPlayer.value,
+                                    startPreview = ::startPreview,
+                                    stopPreview = ::stopPreview
                                 )
                             }
                         }
@@ -652,6 +722,18 @@ fun VodPlayerScreen(
     var fullscreen by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
+    // ---- Scrub-Hold (Media-Rewind/FastForward halten) ------------------
+    // Erster Druck: ±10s wie bisher. Wird die Taste gehalten, skaliert die
+    // Sprunggröße mit der Wiederholungsanzahl der Fernbedienung (10s -> 30s
+    // -> 60s pro Wiederholung) und das OSD zeigt einen Laufbalken mit der
+    // Position im Film. Loslassen bleibt unsichtbar — der Sprung ist schon
+    // bei jedem Repeat passiert.
+    var scrubDir by remember { mutableStateOf(0) }          // -1 = zurück, +1 = vor, 0 = aus
+    var scrubBaseMs by remember { mutableStateOf(0L) }      // Position beim Hold-Start
+    var scrubTargetMs by remember { mutableStateOf(0L) }    // aktuelle Ziel-Position
+    var scrubStep by remember { mutableStateOf(10_000L) }   // Sprungweite im Hold
+    // Balken im OSD: Ziel-Position relativ zur Filmdauer (0f..1f), null = aus
+
     // Bildschirm anlassen (FireTV: kein Bildschirmschoner beim Schauen);
     // beim Verlassen des Players die System-Bars wieder zeigen.
     DisposableEffect(Unit) {
@@ -738,9 +820,33 @@ fun VodPlayerScreen(
                         showOsd = true
                         true
                     }
-                    Key.MediaRewind -> { if (!nextPending) seek(-10_000L); true }
-                    Key.MediaFastForward -> { if (!nextPending) seek(10_000L); true }
-                    Key.MediaPlayPause -> {
+                    Key.MediaRewind -> { if (!nextPending) {
+                        val rc = keyEvent.nativeKeyEvent.repeatCount
+                        if (rc == 0) {
+                            scrubDir = -1; scrubBaseMs = player?.currentPosition ?: 0L
+                            scrubTargetMs = scrubBaseMs - 10_000L; scrubStep = 10_000L
+                        } else {
+                            scrubStep = when { rc < 8 -> 10_000L; rc < 20 -> 30_000L; else -> 60_000L }
+                            scrubTargetMs = (player?.currentPosition ?: scrubBaseMs) + scrubDir * (
+                                when { rc < 8 -> 10_000L; rc < 20 -> 30_000L; else -> 60_000L })
+                        }
+                        seek(if (rc == 0) scrubDir * 10_000L else scrubDir * scrubStep)
+                        showOsd = true
+                    }; true }
+                    Key.MediaFastForward -> { if (!nextPending) {
+                        val rc = keyEvent.nativeKeyEvent.repeatCount
+                        if (rc == 0) {
+                            scrubDir = 1; scrubBaseMs = player?.currentPosition ?: 0L
+                            scrubTargetMs = scrubBaseMs + 10_000L; scrubStep = 10_000L
+                        } else {
+                            scrubStep = when { rc < 8 -> 10_000L; rc < 20 -> 30_000L; else -> 60_000L }
+                            scrubTargetMs = (player?.currentPosition ?: scrubBaseMs) + scrubDir * (
+                                when { rc < 8 -> 10_000L; rc < 20 -> 30_000L; else -> 60_000L })
+                        }
+                        seek(if (rc == 0) scrubDir * 10_000L else scrubDir * scrubStep)
+                        showOsd = true
+                    }; true }
+                     Key.MediaPlayPause -> {
                         if (!nextPending) {
                             val exo = player
                             if (exo != null) {
@@ -806,6 +912,38 @@ fun VodPlayerScreen(
             ) {
                 Text(vod.title, color = Color(0xFFE8EEFC), fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(10.dp))
+                // Laufbalken (Scrub-Hold): Ziel-Position im Film, von 0 bis Dauer.
+                val d = player?.duration ?: 0L
+                if (d > 0L) {
+                    val frac = ((scrubTargetMs / d.toDouble()).coerceIn(0.0, 1.0)).toFloat()
+                    val barW = 420.dp
+                    val fillW = (barW * frac)
+                    Box(
+                        Modifier
+                            .width(barW)
+                            .height(10.dp)
+                            .background(Color(0xFF2A3550), MaterialTheme.shapes.extraLarge)
+                    ) {
+                        Box(
+                            Modifier
+                                .width(fillW)
+                                .height(10.dp)
+                                .background(Color(0xFFFFC94D), MaterialTheme.shapes.extraLarge)
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterStart)
+                                .offset(x = fillW - 8.dp)
+                                .width(16.dp)
+                                .height(16.dp)
+                                .background(Color(0xFFFFFFFF), MaterialTheme.shapes.small)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("${fmt(scrubTargetMs)} von ${fmt(d)}",
+                        color = Color(0xFF8FA3C8), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (osdMsg.isNotBlank()) {
                         Text(
@@ -2024,7 +2162,11 @@ fun ChannelGrid(
     onSelectCategory: (String?) -> Unit,
     onPlay: (LiveStream) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenEpg: () -> Unit = {}
+    onOpenEpg: () -> Unit = {},
+    previewActive: Boolean = false,
+    previewPlayer: androidx.media3.exoplayer.ExoPlayer? = null,
+    startPreview: (String) -> Unit = {},
+    stopPreview: () -> Unit = {}
 ) {
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     // Responsiv: Fire TV Cube meldet 1920x1080 @ 320dpi => nur ~960x540dp effektiv.
@@ -2102,160 +2244,184 @@ fun ChannelGrid(
         focusListTick++
     }
 
-    Row(Modifier.fillMaxSize()) {
-        // ---- Kategorien-Sidebar (002-Stil: Aktiv = Gold + linker Balken) ----
-        LazyColumn(
-            state = catListState,
-            modifier = Modifier.width(if (compact) 190.dp else 300.dp).fillMaxHeight()
-                .background(Color(0xFF11172A)).padding(vertical = if (compact) 8.dp else 14.dp)
-        ) {
-            item {
-                CategoryItem("Alle Kanäle", selectedCategory == null && !favMode, onClick = { categoryClicked(null, false) }, compact = compact)
-                CategoryItem("Favoriten (${vm.favorites.size})", favMode, onClick = { categoryClicked(null, true) }, compact = compact)
-                Spacer(Modifier.height(8.dp))
-            }
-            items(orderedCats) { cat ->
-                CategoryItem(
-                    CategoryPrefs.labelOf("live", cat),
-                    selectedCategory == cat.id,
-                    onClick = { categoryClicked(cat.id, false) },
-                    onMenu = { catMenuFor = cat },
-                    compact = compact
-                )
-            }
-        }
-
-        // ---- Hauptbereich ----
-        Column(Modifier.weight(1f).padding(horizontal = if (compact) 18.dp else 32.dp, vertical = if (compact) 12.dp else 20.dp)) {
-            // Kopfzeile: Such-Pill rechts (002-Stil)
-            // WICHTIG: Suche ist NUR per OK-Klick aktivierbar. Fokus (D-Pad) darf das Feld
-            // NICHT sofort oeffnen (Fire-TV-Tastatur-Problem). Erst Klick => Tastatur.
-            var searchArmed by remember { mutableStateOf(false) }
-            var searchFocused by remember { mutableStateOf(false) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (favMode) "Favoriten" else categories.firstOrNull { it.id == selectedCategory }?.name ?: "Alle Kanäle",
-                        color = Color(0xFFE8EEFC), fontSize = if (compact) 18.sp else 24.sp, fontWeight = FontWeight.Bold
-                    )
-                }
-
-                if (searchArmed) {
-                    // Aktiver Such-Modus: echtes Eingabefeld, Fokus dorthin
-                    OutlinedTextField(
-                        value = searchQuery, onValueChange = onSearch,
-                        placeholder = { Text("Kanal suchen…", color = Color(0xFF6B7A99)) },
-                        modifier = Modifier
-                            .width(if (compact) 220.dp else 340.dp)
-                            .focusRequester(searchFieldFocus)
-                            .onFocusChanged { searchFocused = it.isFocused },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.extraLarge,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            unfocusedBorderColor = Color(0xFF232C42),
-                            focusedBorderColor = Color(0xFFFFC94D)
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize()) {                // ---- Kategorien-Sidebar (002-Stil: Aktiv = Gold + linker Balken) ----
+                LazyColumn(
+                    state = catListState,
+                    modifier = Modifier.width(if (compact) 190.dp else 300.dp).fillMaxHeight()
+                        .background(Color(0xFF11172A)).padding(vertical = if (compact) 8.dp else 14.dp)
+                ) {
+                    item {
+                        CategoryItem("Alle Kanäle", selectedCategory == null && !favMode, onClick = { categoryClicked(null, false) }, compact = compact)
+                        CategoryItem("Favoriten (${vm.favorites.size})", favMode, onClick = { categoryClicked(null, true) }, compact = compact)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    items(orderedCats) { cat ->
+                        CategoryItem(
+                            CategoryPrefs.labelOf("live", cat),
+                            selectedCategory == cat.id,
+                            onClick = { categoryClicked(cat.id, false) },
+                            onMenu = { catMenuFor = cat },
+                            compact = compact
                         )
-                    )
-                } else {
-                    // Ruhender Zustand: Pill-Optik, klickbar, aber kein Textfeld-Fokus
-                    val pillF = remember { mutableStateOf(false) }
-                    Surface(
-                        onClick = { searchArmed = true },
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = if (pillF.value) Color(0xFF1B2438) else Color(0xFF0B0E14),
-                        border = androidx.compose.foundation.BorderStroke(
-                            if (pillF.value) 2.dp else 1.dp,
-                            if (pillF.value || searchFocused) Color(0xFFFFC94D) else Color(0xFF232C42)
-                        ),
-                        modifier = Modifier
-                            .width(if (compact) 220.dp else 340.dp)
-                            .onFocusChanged { pillF.value = it.isFocused }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp)
+                    }
+                }
+        
+                // ---- Hauptbereich ----
+                Column(Modifier.weight(1f).padding(horizontal = if (compact) 18.dp else 32.dp, vertical = if (compact) 12.dp else 20.dp)) {
+                    // Kopfzeile: Such-Pill rechts (002-Stil)
+                    // WICHTIG: Suche ist NUR per OK-Klick aktivierbar. Fokus (D-Pad) darf das Feld
+                    // NICHT sofort oeffnen (Fire-TV-Tastatur-Problem). Erst Klick => Tastatur.
+                    var searchArmed by remember { mutableStateOf(false) }
+                    var searchFocused by remember { mutableStateOf(false) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (favMode) "Favoriten" else categories.firstOrNull { it.id == selectedCategory }?.name ?: "Alle Kanäle",
+                                color = Color(0xFFE8EEFC), fontSize = if (compact) 18.sp else 24.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
+        
+                        if (searchArmed) {
+                            // Aktiver Such-Modus: echtes Eingabefeld, Fokus dorthin
+                            OutlinedTextField(
+                                value = searchQuery, onValueChange = onSearch,
+                                placeholder = { Text("Kanal suchen…", color = Color(0xFF6B7A99)) },
+                                modifier = Modifier
+                                    .width(if (compact) 220.dp else 340.dp)
+                                    .focusRequester(searchFieldFocus)
+                                    .onFocusChanged { searchFocused = it.isFocused },
+                                singleLine = true,
+                                shape = MaterialTheme.shapes.extraLarge,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    unfocusedBorderColor = Color(0xFF232C42),
+                                    focusedBorderColor = Color(0xFFFFC94D)
+                                )
+                            )
+                        } else {
+                            // Ruhender Zustand: Pill-Optik, klickbar, aber kein Textfeld-Fokus
+                            val pillF = remember { mutableStateOf(false) }
+                            Surface(
+                                onClick = { searchArmed = true },
+                                shape = MaterialTheme.shapes.extraLarge,
+                                color = if (pillF.value) Color(0xFF1B2438) else Color(0xFF0B0E14),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    if (pillF.value) 2.dp else 1.dp,
+                                    if (pillF.value || searchFocused) Color(0xFFFFC94D) else Color(0xFF232C42)
+                                ),
+                                modifier = Modifier
+                                    .width(if (compact) 220.dp else 340.dp)
+                                    .onFocusChanged { pillF.value = it.isFocused }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp)
+                                ) {
+                                    Text(
+                                        "🔍", fontSize = 15.sp, color = Color(0xFF6B7A99)
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        searchQuery.ifBlank { "Kanal suchen…" },
+                                        color = if (searchQuery.isBlank()) Color(0xFF6B7A99) else Color(0xFFE8EEFC),
+                                        fontSize = 15.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        // Sortier-Button (Nummer / Name / Manuell)
+                        val sortF = remember { mutableStateOf(false) }
+                        Surface(
+                            onClick = {
+                                val modes = listOf("num", "name", "manual")
+                                val next = modes[(modes.indexOf(sortMode) + 1) % modes.size]
+                                sortMode = next
+                                ChannelPrefs.setSortMode(appCtx, next)
+                            },
+                            shape = MaterialTheme.shapes.extraLarge,
+                            color = if (sortF.value) Color(0xFF1B2438) else Color(0xFF11172A),
+                            border = androidx.compose.foundation.BorderStroke(
+                                if (sortF.value) 2.dp else 1.dp,
+                                if (sortF.value) Color(0xFFFFC94D) else Color(0xFF232C42)
+                            ),
+                            modifier = Modifier.onFocusChanged { sortF.value = it.isFocused }
                         ) {
                             Text(
-                                "🔍", fontSize = 15.sp, color = Color(0xFF6B7A99)
+                                when (sortMode) {
+                                    "name" -> "Sortieren: A–Z"
+                                    "manual" -> "Sortieren: Manuell"
+                                    else -> "Sortieren: Nummer"
+                                },
+                                color = Color(0xFFE8EEFC), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                             )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                searchQuery.ifBlank { "Kanal suchen…" },
-                                color = if (searchQuery.isBlank()) Color(0xFF6B7A99) else Color(0xFFE8EEFC),
-                                fontSize = 15.sp,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        IconBtn("📅", onClick = onOpenEpg)
+                        Spacer(Modifier.width(6.dp))
+                        IconBtn("⚙", onClick = onOpenSettings)
+                    }
+                    Spacer(Modifier.height(14.dp))
+        
+                    // Fokus ins Suchfeld lenken, sobald es "scharf" geschaltet wird (nach OK-Klick)
+                    LaunchedEffect(searchArmed) {
+                        if (searchArmed) {
+                            kotlinx.coroutines.delay(100)
+                            runCatching { searchFieldFocus.requestFocus() }
+                        }
+                    }
+                    // Such-Modus verlassen, wenn das Feld den Fokus verliert (Fokus wandert weiter)
+                    LaunchedEffect(searchFocused) {
+                        if (!searchFocused && searchArmed) {
+                            kotlinx.coroutines.delay(200)
+                            // immer noch nicht fokussiert? => zurueck in den Ruhemodus
+                            if (!searchFocused) searchArmed = false
+                        }
+                    }
+        
+                    LazyColumn {
+                        items(shown, key = { it.streamId }) { ch ->
+                            ChannelRow(
+                                channel = ch,
+                                isFav = ch.streamId in vm.favorites,
+                                onPlay = {
+                                    if (ChannelPrefs.isLocked(appCtx, ch.streamId)) playGateFor = ch
+                                    else onPlay(ch)
+                                },
+                                onToggleFav = { vm.toggleFavorite(ch.streamId) },
+                                vm = vm,
+                                onLongPress = { channelMenuFor = ch },
+                                onMenu = { channelMenuFor = ch },
+                                focusOnAppear = if (shown.indexOfFirst { it.streamId == ch.streamId } == 0) firstRowFocus else null,
+                                compact = compact,
+                                onFocusChanged = { focused -> if (focused) startPreview(vm.tsUrlFor(ch) ?: "") else stopPreview() }
                             )
                         }
                     }
                 }
-                Spacer(Modifier.width(14.dp))
-                // Sortier-Button (Nummer / Name / Manuell)
-                val sortF = remember { mutableStateOf(false) }
-                Surface(
-                    onClick = {
-                        val modes = listOf("num", "name", "manual")
-                        val next = modes[(modes.indexOf(sortMode) + 1) % modes.size]
-                        sortMode = next
-                        ChannelPrefs.setSortMode(appCtx, next)
+            }
+
+        // ---- PIP Vorschau-Fenster (Rechts Unten) ----
+        if (previewActive && previewPlayer != null) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 32.dp, end = 32.dp)
+                    .size(width = 320.dp, height = 180.dp)
+                    .background(Color.Black, RoundedCornerShape(12.dp))
+                    .border(2.dp, Color(0xFFFFC94D), RoundedCornerShape(12.dp))
+            ) {
+                AndroidView(
+                    factory = { viewCtx ->
+                        androidx.media3.ui.PlayerView(viewCtx).apply {
+                            this.player = previewPlayer
+                            useController = false
+                        }
                     },
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = if (sortF.value) Color(0xFF1B2438) else Color(0xFF11172A),
-                    border = androidx.compose.foundation.BorderStroke(
-                        if (sortF.value) 2.dp else 1.dp,
-                        if (sortF.value) Color(0xFFFFC94D) else Color(0xFF232C42)
-                    ),
-                    modifier = Modifier.onFocusChanged { sortF.value = it.isFocused }
-                ) {
-                    Text(
-                        when (sortMode) {
-                            "name" -> "Sortieren: A–Z"
-                            "manual" -> "Sortieren: Manuell"
-                            else -> "Sortieren: Nummer"
-                        },
-                        color = Color(0xFFE8EEFC), fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                IconBtn("📅", onClick = onOpenEpg)
-                Spacer(Modifier.width(6.dp))
-                IconBtn("⚙", onClick = onOpenSettings)
-            }
-            Spacer(Modifier.height(14.dp))
-
-            // Fokus ins Suchfeld lenken, sobald es "scharf" geschaltet wird (nach OK-Klick)
-            LaunchedEffect(searchArmed) {
-                if (searchArmed) {
-                    kotlinx.coroutines.delay(100)
-                    runCatching { searchFieldFocus.requestFocus() }
-                }
-            }
-            // Such-Modus verlassen, wenn das Feld den Fokus verliert (Fokus wandert weiter)
-            LaunchedEffect(searchFocused) {
-                if (!searchFocused && searchArmed) {
-                    kotlinx.coroutines.delay(200)
-                    // immer noch nicht fokussiert? => zurueck in den Ruhemodus
-                    if (!searchFocused) searchArmed = false
-                }
-            }
-
-            LazyColumn {
-                items(shown, key = { it.streamId }) { ch ->
-                    ChannelRow(
-                        channel = ch,
-                        isFav = ch.streamId in vm.favorites,
-                        onPlay = {
-                            if (ChannelPrefs.isLocked(appCtx, ch.streamId)) playGateFor = ch
-                            else onPlay(ch)
-                        },
-                        onToggleFav = { vm.toggleFavorite(ch.streamId) },
-                        vm = vm,
-                        onLongPress = { channelMenuFor = ch },
-                        onMenu = { channelMenuFor = ch },
-                        focusOnAppear = if (shown.indexOfFirst { it.streamId == ch.streamId } == 0) firstRowFocus else null,
-                        compact = compact
-                    )
-                }
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+                )
             }
         }
     }
@@ -2493,7 +2659,8 @@ fun ChannelRow(
     onLongPress: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
     focusOnAppear: FocusRequester? = null,
-    compact: Boolean = false
+    compact: Boolean = false,
+    onFocusChanged: ((Boolean) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
 
@@ -2520,8 +2687,10 @@ fun ChannelRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
-            .then(if (focusOnAppear != null) Modifier.focusRequester(focusOnAppear) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged { 
+                focused = it.isFocused 
+                onFocusChanged?.invoke(it.isFocused)
+            }
             // FireTV: MENU-Taste => Kanal-Menue
             .onPreviewKeyEvent { e ->
                 val m = onMenu
@@ -2549,7 +2718,7 @@ fun ChannelRow(
             )
             Spacer(Modifier.width(if (compact) 14.dp else 20.dp))
             Column(Modifier.weight(1f)) {
-                Text(channel.name, color = Color(0xFFE8EEFC), fontSize = if (compact) 15.sp else 17.sp,
+                Text(XmltvEpg.cleanDisplayTitle(channel.name), color = Color(0xFFE8EEFC), fontSize = if (compact) 15.sp else 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 when {
@@ -2640,7 +2809,7 @@ fun PlayerScreen(
 
     LaunchedEffect(channel) {
         showOverlay = true
-        kotlinx.coroutines.delay(4000)
+        kotlinx.coroutines.delay(5000)
         showOverlay = false
     }
 
@@ -2745,7 +2914,7 @@ fun PlayerScreen(
                     Spacer(Modifier.width(20.dp))
                     Column {
                         Row(verticalAlignment = Alignment.Bottom) {
-                            Text(channel.name, color = Color(0xFFE8EEFC), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            Text(XmltvEpg.cleanDisplayTitle(channel.name), color = Color(0xFFE8EEFC), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                             if (recording) {
                                 Spacer(Modifier.width(14.dp))
                                 Text(

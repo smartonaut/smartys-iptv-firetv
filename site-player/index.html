@@ -74,7 +74,7 @@
       "name": "Smartys IPTV Player für LG webOS",
       "operatingSystem": "webOS (LG Smart TV)",
       "applicationCategory": "MultimediaApplication",
-      "softwareVersion": "1.5.62",
+      "softwareVersion": "1.5.63",
       "offers": {
         "@type": "Offer",
         "price": "0",
@@ -206,7 +206,7 @@
     <a class="btn gold" href="/m3u.html">M3U Creator (Demo-Sender)</a>
     <a class="btn ghost" href="https://panel.smartys.tech">Zum Panel</a>
   </div>
-  <p style="font-size:13px;color:var(--dim);margin-top:14px;">Android-App als Beta. Enigma2 (VU+/Dreambox) als Alpha. LG webOS v2.0 Beta (1.5.62). Samsung Tizen folgt.</p>
+  <p style="font-size:13px;color:var(--dim);margin-top:14px;">Android-App als Beta. Enigma2 (VU+/Dreambox) als Alpha. LG webOS v2.0 Beta (1.5.63). Samsung Tizen Beta (1.5.201).</p>
   <div class="stats">
     <div class="stat"><b>4K</b><span>Streaming</span></div>
     <div class="stat"><b>0 €</b><span>Einstieg</span></div>
@@ -292,6 +292,13 @@
   <details style="margin-top:18px;max-width:760px;">
     <summary style="cursor:pointer;color:var(--gold);font-weight:600;font-size:14px;">Versionsverlauf (Changelog)</summary>
     <ul style="font-size:13px;color:var(--dim);line-height:1.8;margin:10px 0 0 18px;">
+      <li><strong style="color:var(--text);">Tizen 1.5.201</strong> — Suchzeile in Live-TV, Filme und Serien ist wieder ein Ziel der Pfeil-Navigation (Tab-Zeile → runter → Suche → runter → Sender/Raster, zurück genauso); OK auf der Zeile öffnet das Feld samt Bildschirmtastatur, die Suchzeile hat einen sichtbaren Fokus-Rahmen.</li>
+      <li><strong style="color:var(--text);">webOS 1.5.63</strong> — dasselbe Suchfeld-Update wie Tizen (Fernbedienung erreicht die Suche wieder); Version in App und Paket jetzt identisch.</li>
+      <li><strong style="color:var(--text);">Tizen 1.5.199</strong> — Player-ID und Pairing-Passwort deterministisch aus der Geräte-DUID (bleiben bei Update und Neuinstallation gleich, kein neues Pairing pro Gerät); Live-HLS auf Tizen 9 über hls.js (behebt 403 auf Segmente, wenn die Line per 302 auf einen anderen Host umleitet); Passwortfeld per OK fokussierbar.</li>
+      <li><strong style="color:var(--text);">Tizen 1.5.192</strong> — Kamera-Wand spielt das Sammelbild als <em>einen</em> Stream und springt bei Rückstand an die Live-Kante (kein „Bild von vorhin" mehr); Latenz-Ausgleich alle 4&nbsp;s.</li>
+      <li><strong style="color:var(--text);">Tizen 1.5.188</strong> — Jellyfin-Inhalte erscheinen in Filme &amp; Serien (werden nicht mehr von der Line-Liste überschrieben); Diagnosezeile „X Filme · Y Serien" auf der Jellyfin-Seite.</li>
+      <li><strong style="color:var(--text);">Tizen 1.5.187</strong> — Kameras nicht mehr doppelt (Entdopplung nach Name); OK-Taste öffnet Kamera-Kacheln und Kamera-Wand.</li>
+      <li><strong style="color:var(--text);">Tizen 1.5.182</strong> — Einstellungen als Kachel-Startseite (Bild &amp; Bedienung, Verbindung &amp; Inhalte, Kameras &amp; Streams, Sicherheit &amp; System) mit einer einheitlichen Schriftgröße; Player-OSD so groß wie das Menü.</li>
       <li><strong style="color:var(--text);">1.5.170</strong> — Filme &amp; Serien: „Alle" zeigt keine Inhalte ausgeblendeter Gruppen mehr (wie Live-TV).</li>
       <li><strong style="color:var(--text);">1.5.179</strong> — Live-TV-Gruppen im Multi-Line-Modus nur noch einmal (dedupliziert); ausgeblendete Gruppen verstecken auch ihre Sender; OSD-Logo füllt jetzt die Box; größere, klarere OSD-Schrift; Crash beim Verlassen des Players behoben (SIGSEGV durch OSD-Timer).</li>
       <li><strong style="color:var(--text);">1.5.174</strong> — OSD-EPG-Zeile ohne Gruppe (nur Start, Titel, Ende, Uhrzeit).</li>
@@ -360,14 +367,14 @@
   <div class="grid">
     <div class="card"><span class="ico" aria-hidden="true">📡</span><h3>Fire TV &amp; Cube (Android TV)</h3><p>Android-App für Amazon Fire TV und Android-TV-Boxen (z.&nbsp;B. Cube) — mit v0.8.50 getestet (neu: <b>Kamera-Wand mit Raster-Modus</b> — alle Kameras als ein Stream, kein Standby mehr bei stummen Kameras, Quellen-Schalter; dazu „Meine Liste" pro Profil, Bildschirmschoner-Fix und einstellbare Cache-Dauer).</p></div>
     <div class="card"><span class="ico" aria-hidden="true">🪶</span><h3>Alte Fire TV Sticks (Lite)</h3><p>Für Sticks der <b>1. und 2. Generation</b> (Android 5/7, ~1&nbsp;GB RAM, 96-MB-Speichergrenze). Eigene, abgespeckte App: größerer Arbeitsspeicher, EPG nur für die nächsten 24&nbsp;Stunden, kürzere Sendungsbeschreibungen, kleinerer Puffer. Neu in 0.1.2: <b>gibt vor jedem Kanalstart ungenutzte Hintergrunddienste frei</b> (Alexa, Bildschirmtastatur, Telemetrie) und schafft damit rund 70&nbsp;MB Luft. Gleiche Player-ID wie die normale App, gleiche Playlist — aber sie stürzt auf schwacher Hardware nicht mehr ab.</p></div>
-    <div class="card"><span class="ico" aria-hidden="true">📡</span><h3>LG (webOS) — com.smartys.tech</h3><p>Native App fürs LG TV: Live-TV, VOD, EPG-Raster über 6 Stunden, Suche. Neu in 1.5.62: <b>Gruppen verwalten wie am Desktop</b> (Long-Press-Menü: Nummer/A–Z/Manuell, alles markiert → auswählen → Rest ausblenden), <b>Vorschaufenster</b> mit EPG an der Senderliste, <b>Merken</b>-Tab für Filme/Serien, <b>IMDb-/Trailer-Infos</b> im Detail und ein <b>transparentes OSD</b> mit Laufzeitbalken & Uhrzeit. Basis (1.4.0): <b>native Hardware-Wiedergabe</b> — Bild nach ~1,5 s, Sofort-Start aus Cache, Zap-Prefetch, Speicherwächter. Installation als .ipk per Dev-Mode — <a href="/webos-install.html" style="color:var(--gold);">Schritt-für-Schritt-Anleitung</a>.</p></div>
-    <div class="card"><span class="ico" aria-hidden="true">📡</span><h3>Samsung (Tizen)</h3><p>Native App für Samsung Smart TVs — identische Funktionsweise, folgt als .ipk.</p></div>
+    <div class="card"><span class="ico" aria-hidden="true">📡</span><h3>LG (webOS) — com.smartys.tech</h3><p>Native App fürs LG TV: Live-TV, VOD, EPG-Raster über 6 Stunden, Suche. Neu in <b>1.5.63</b>: <b>Suchfeld wieder per Fernbedienung erreichbar</b> — Tab-Zeile → runter → Suche in Live-TV, Filme und Serien (vorher nur mit der Maus). Aus 1.5.62: <b>Gruppen verwalten wie am Desktop</b> (Long-Press-Menü: Nummer/A–Z/Manuell, alles markiert → auswählen → Rest ausblenden), <b>Vorschaufenster</b> mit EPG an der Senderliste, <b>Merken</b>-Tab für Filme/Serien, <b>IMDb-/Trailer-Infos</b> im Detail und ein <b>transparentes OSD</b> mit Laufzeitbalken & Uhrzeit. Basis (1.4.0): <b>native Hardware-Wiedergabe</b> — Bild nach ~1,5 s, Sofort-Start aus Cache, Zap-Prefetch, Speicherwächter. Installation als .ipk per Dev-Mode — <a href="/webos-install.html" style="color:var(--gold);">Schritt-für-Schritt-Anleitung</a>.</p></div>
+    <div class="card"><span class="ico" aria-hidden="true">📡</span><h3>Samsung (Tizen) — SmartysIPTV</h3><p>Native App für Samsung Smart TVs (ab 2018) — Live-TV, Filme &amp; Serien, EPG, Suche, Jellyfin, Kameras. Neu in <b>1.5.201</b>: <b>Suchfeld wieder per Fernbedienung erreichbar</b> (Tab-Zeile → runter → Suche, in Live-TV, Filme und Serien; OK öffnet die Tastatur). Aus <b>1.5.199</b>: <b>Player-ID und Pairing-Passwort aus der Geräte-DUID</b> — sie bleiben bei Update und Neuinstallation gleich; <b>Live-HLS über hls.js</b> auch auf Tizen 9 (behebt 403, wenn die Line auf einen anderen Host umleitet); Passwortfeld per OK fokussierbar. Dazu aus 1.5.192: Einstellungen als <b>Kachel-Startseite</b>, <b>eine Schriftgröße</b> überall, Kamera-Wand als <b>ein Sammel-Stream</b> mit Live-Kanten-Ausgleich, Jellyfin-Inhalte direkt in Filme &amp; Serien. Installation als <b>.wgt per Tizen-Studio / Developer-Mode</b> — <a href="https://forum.smartys.tech/d/21-installationsanleitung-samsung-tizen-developer-mode-smartys-m3u-player" style="color:var(--gold);">Schritt-für-Schritt-Anleitung</a>.</p></div>
   </div>
   <div class="cta-row" style="margin-top:32px;">
     <a class="btn gold" href="/download/player">Smartys M3U Player v0.8.50 (Fire TV &amp; Cube, APK)</a>
     <a class="btn ghost" href="/download/player_lite">Smartys M3U Player <b>Lite v0.1.19</b> (alte Fire TV Sticks, APK)</a>
-    <a class="btn gold" href="/download/player_webos">Smartys M3U Player com.smartys.tech v1.5.62 (LG webOS, IPK)</a>
-    <span class="btn ghost" style="opacity:.65;cursor:default;">Samsung Tizen — folgt</span>
+    <a class="btn gold" href="/download/player_webos">Smartys M3U Player com.smartys.tech v1.5.63 (LG webOS, IPK)</a>
+    <a class="btn gold" href="/download/player_tizen">Smartys M3U Player v1.5.201 (Samsung Tizen, .wgt)</a>
   </div>
   <p style="font-size:13px;color:var(--dim);margin-top:14px;">Alle Downloads tragen die Versionsnummer im Dateinamen. LG-Installation (Dev-Mode + .ipk) erklärt Schritt für Schritt im <a href="https://forum.smartys.tech/t/smartys-iptv-webos" style="color:var(--gold);">Forum → Smartys IPTV webOS</a>.</p>
 </div></section>

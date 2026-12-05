@@ -1,5 +1,6 @@
 package com.smartys.iptv
 
+import androidx.compose.ui.draw.alpha
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
@@ -276,6 +277,24 @@ fun MovieCard(
     onFocus: (() -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
+    /* Mini-Vorschau wie bei Netflix/Prime (Vorgabe Smarty 28.11.2026): bleibt der
+       Fokus ~1,2 s auf dem Cover, laeuft ein kleiner STUMMER Ausschnitt des Films
+       direkt in der Kachel. Fokus weg oder 20 s um -> Player wird freigegeben. */
+    var vorschau by remember(movie) { mutableStateOf(false) }
+    val vorschauCtx = androidx.compose.ui.platform.LocalContext.current
+    val vorschauUrl = remember(movie) {
+        runCatching {
+            Jellyfin.filmUrl(CredStore.load(vorschauCtx), movie.streamId, movie.containerExtension)
+        }.getOrDefault("")
+    }
+    LaunchedEffect(focused) {
+        if (!focused) { vorschau = false; return@LaunchedEffect }
+        kotlinx.coroutines.delay(1200)
+        if (vorschauUrl.isNotBlank()) vorschau = true
+    }
+    LaunchedEffect(vorschau) {
+        if (vorschau) { kotlinx.coroutines.delay(20_000); vorschau = false }
+    }
     // TMDb-Poster-Fallback: kein stream_icon, aber tmdb-Id vorhanden -> Cover nachladen.
     var tmdbPoster by remember(movie) { mutableStateOf<String?>(null) }
     val posterUrl = movie.poster() ?: tmdbPoster
@@ -309,6 +328,9 @@ fun MovieCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+            if (vorschau) {
+                MiniVorschau(vorschauUrl, Modifier.fillMaxSize())
+            }
             movie.rating5Based?.let { r ->
                 if (r > 0) {
                     Text(
@@ -1184,7 +1206,9 @@ fun CategoryMenuDialog(scope: String, cat: Category, cats: List<Category>, onDis
                         color = Color(0xFF8FA3C8), fontSize = 12.sp)
                     Spacer(Modifier.height(8.dp))
                     BoxWithConstraints {
-                        val maxList = (maxHeight * 0.45f).coerceAtMost(400.dp)
+                        // Variabel zur Screen-Höhe: bis 60 % des Dialogs, aber
+                        // mindestens die Liste unter den Buttons (TV: 1080p).
+                        val maxList = (maxHeight * 0.62f).coerceIn(300.dp, 520.dp)
                         // Namen EINMAL vorab holen statt pro Zeile und Frame.
                         // labelOf() liest SharedPreferences — bei 50+ Eintraegen
                         // und einem Tastendruck waren das 50 Dateizugriffe.
@@ -1284,7 +1308,11 @@ fun CategoryMenuDialog(scope: String, cat: Category, cats: List<Category>, onDis
                 TextButton(onClick = onDismiss) { Text("Schließen", color = Color(0xFF6B7A99)) }
             }
         },
-        containerColor = Color(0xFF10141F)
+        containerColor = Color(0xFF10141F),
+        // TV: volle, vom Bildschirm angepasste Breite statt Material-Auto-Breite —
+        // sonst liegt das Menü am Rand und die Markier-Liste ist nicht lesbar.
+        modifier = Modifier.fillMaxWidth(0.92f),
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
     )
 }
 
@@ -1588,4 +1616,46 @@ private fun WatchlistCard(item: WatchItem, onOpen: () -> Unit, onRemove: () -> U
             MiniBtn("Entfernen", red = true, onClick = onRemove)
         }
     }
+}
+
+/**
+ * Kleiner stummer Vorschau-Player fuer die Cover-Kachel (Netflix-/Prime-Stil).
+ * Wird nur waehrend des Fokus gehalten, danach sofort freigegeben - deshalb
+ * ein eigener ExoPlayer je Kachel und kein Teilen des Haupt-Players.
+ */
+@androidx.compose.runtime.Composable
+private fun MiniVorschau(url: String, modifier: Modifier = Modifier) {
+    var erstesBild by remember(url) { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val exo = remember(url) {
+        androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build().apply {
+            volume = 1f   // Vorschau MIT Ton (Vorgabe Smarty 28.11.2026)
+            setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+            prepare()
+            playWhenReady = true
+            android.util.Log.i("SmartysVorschau", "start " + url)
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(exo) {
+        val horcher = object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() { erstesBild = true }
+        }
+        exo.addListener(horcher)
+        onDispose {
+            exo.removeListener(horcher)
+            android.util.Log.i("SmartysVorschau", "stop")
+            runCatching { exo.release() }
+        }
+    }
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { c ->
+            androidx.media3.ui.PlayerView(c).apply {
+                player = exo
+                useController = false
+                isFocusable = false
+                isClickable = false
+            }.also { pv -> pv.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM }
+        },
+        modifier = modifier.alpha(if (erstesBild) 1f else 0f)
+    )
 }
