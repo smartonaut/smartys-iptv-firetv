@@ -40,6 +40,9 @@ fun EpgGrid(
     onBack: () -> Unit
 ) {
     val xmltvReady = vm.xmltvReady.value
+    // epgVersion steigt nach jedem EPG-Ladevorgang. Damit zieht das Grid auch
+    // dann nach, wenn erst das Panel-Backup die fehlenden Sender liefert.
+    val epgVersion = vm.epgVersion.value
     val now = remember { System.currentTimeMillis() }
     // Tagesfenster: heute 00:00 bis morgen 00:00 (lokal)
     val dayStart = remember {
@@ -141,7 +144,7 @@ fun EpgGrid(
                 // Kanalzeilen mit Kacheln (alle teilen dieselbe Zeitachse via horizontalScroll)
                 LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
                     items(channels, key = { it.streamId }) { ch ->
-                        val progs = remember(ch.streamId, xmltvReady) {
+                        val progs = remember(ch.streamId, epgVersion) {
                             vm.epgFor(ch) // trigger fetch falls nötig (cache-first)
                             XmltvEpg.programmesInRange(ch.epgChannelId, ch.name, dayStart, dayEnd)
                         }

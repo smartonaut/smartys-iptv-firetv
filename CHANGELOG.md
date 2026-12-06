@@ -3,6 +3,18 @@
 Neueste Aenderungen oben. Versionen ohne eigenen Eintrag waren Zwischenbauten
 derselben Aenderungen (Versionsbump waehrend der Diagnose am Geraet).
 
+## 0.8.53 (Build 72) — 06.12.2026
+
+- **Panel-EPG ergänzt einzelne Provider-Lücken:** `panel.smartys.tech/epg/DE.xml`
+  wird immer zusätzlich geladen; Anbieter und optionaler eigener Link behalten
+  Vorrang. Fehler oder kaputtes XML einer Quelle löschen keine anderen Daten.
+- Getrennte, atomar aktualisierte EPG-Indizes; speicherschonendes Panel-Zeitfenster
+  für Fire-TV-Geräte. Liste, OSD und EPG-Raster zeichnen nach dem Nachladen neu.
+- Namensreinigung für internationale Prefixe tatsächlich korrigiert; Aliasse
+  Sky Cinema Premieren → Sky Cinema Premiere und Deluxe Musik → Deluxe Music.
+- 19 Unit-Tests plus echter Panel-Test für alle 19 gemeldeten Standardsender.
+  DAZN Bar 1 wird ohne eigene EPG-Quelle nicht fälschlich auf DAZN 1 abgebildet.
+
 ## 0.8.52 (Build 71) — 05.12.2026
 
 - **Kanalnamen-Bereinigung (`cleanDisplayTitle`):**

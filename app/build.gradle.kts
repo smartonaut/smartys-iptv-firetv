@@ -37,8 +37,8 @@ val firmaServer: String = (rootProject.file("firma.properties")
         create("tv") {
             dimension = "target"
             applicationId = "com.smartys.iptv"
-            versionCode = 71
-            versionName = "0.8.52"
+            versionCode = 72
+            versionName = "0.8.53"
             buildConfigField("boolean", "USE_KEYSTORE_STORE", "false")
             buildConfigField("boolean", "USE_PBKDF2_FALLBACK", "true")
             buildConfigField("boolean", "LITE_DEVICE", "false")

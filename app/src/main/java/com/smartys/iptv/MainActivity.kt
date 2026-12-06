@@ -1372,7 +1372,9 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit, onSwitchProfile: () -
                 var urlDialog by remember { mutableStateOf(false) }
                 Text(
                     "Programmdaten für \"Jetzt/Danach\" und Aufnahmen. Antippen schaltet eine Quelle ein oder aus; " +
-                        "abgeschaltete Quellen werden nicht geladen.",
+                        "abgeschaltete Quellen werden nicht geladen. Das Panel-Backup " +
+                        "(panel.smartys.tech/epg/DE.xml) wird immer zusätzlich geladen und ergänzt nur " +
+                        "Sender, die der Anbieter auslässt.",
                     color = Color(0xFF8FA3C8), fontSize = 12.sp
                 )
                 Spacer(Modifier.height(8.dp))
@@ -1381,7 +1383,7 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit, onSwitchProfile: () -
                     vm.setzeEpgAuswahl(auswahl, urlText)
                 }
                 Spacer(Modifier.height(6.dp))
-                BtnSmall("Eigener Link (Panel / Rytec)", selected = auswahl.eigenerLink) {
+                BtnSmall("Eigener Link (optional)", selected = auswahl.eigenerLink) {
                     auswahl = auswahl.copy(eigenerLink = !auswahl.eigenerLink)
                     vm.setzeEpgAuswahl(auswahl, urlText)
                 }
@@ -2666,7 +2668,10 @@ fun ChannelRow(
 
     // XMLTV-EPG: jetzt/danach aus dem In-Memory-Index (sofort da nach dem Laden)
     val xmltvReady = vm.xmltvReady.value
-    val epgText = remember(channel.streamId, xmltvReady) {
+    // epgVersion: nach dem Panel-Backup erneut aufloesen (Sender, die der
+    // Anbieter auslaesst, bekommen ihren EPG erst danach).
+    val epgVersion = vm.epgVersion.value
+    val epgText = remember(channel.streamId, epgVersion) {
         val (cur, next) = vm.nowNext(channel)
         when {
             cur != null -> "${XmltvEpg.hhmm(cur.start)}  ${cur.title}" +
@@ -2756,8 +2761,7 @@ fun PlayerScreen(
     var volOverlay by remember { mutableStateOf(-1f) }
     var volShownAt by remember { mutableStateOf(0L) }
     var showReplay by remember { mutableStateOf(false) }
-    val xmltvReady = vm.xmltvReady.value
-    val epgInfo = remember(channel.streamId, xmltvReady) { vm.nowNext(channel) }
+    val epgInfo = remember(channel.streamId, vm.epgVersion.value) { vm.nowNext(channel) }
 
     // ---- Aufnahme (Menu-Taste) ----
     val appCtx = androidx.compose.ui.platform.LocalContext.current
