@@ -3,6 +3,13 @@
 Neueste Aenderungen oben. Versionen ohne eigenen Eintrag waren Zwischenbauten
 derselben Aenderungen (Versionsbump waehrend der Diagnose am Geraet).
 
+## 0.8.54 (Build 73) — 10.12.2026
+
+- **Line-Dialog scrollbar:** Bei 9+ Lines wurde im "Line für Profil"-Dialog der Inhalt
+  höher als der Screen und war ohne Modifier nicht scrollbar — auf dem Fire-TV blieben
+  die Lines ab dem 6. Eintrag unsichtbar. Das Dialog-Column hat jetzt `verticalScroll`,
+  alle Lines sind über die Fernbedienung erreichbar.
+
 ## 0.8.53 (Build 72) — 06.12.2026
 
 - **Panel-EPG ergänzt einzelne Provider-Lücken:** `panel.smartys.tech/epg/DE.xml`

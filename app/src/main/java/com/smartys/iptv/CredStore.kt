@@ -213,4 +213,21 @@ object CredStore {
     }
 
     fun clear(ctx: Context) = prefs(ctx).edit().clear().commit()
+
+    // ---------- Line-Labels (eigene Namen, keine Secrets -> Klartext-Prefs) ----------
+    // Der User will Lines umbenennen ("Alex", "Wohnzimmer") statt die nackten
+    // Xtream-Codes zu sehen. Key ist Creds.key (url|user), damit die Namen beim
+    // Neuladen der Lines stabil bleiben.
+    private const val LABELS_PREF = "smartys_line_labels"
+
+    fun lineLabel(ctx: Context, key: String): String? =
+        ctx.getSharedPreferences(LABELS_PREF, Context.MODE_PRIVATE)
+            .getString(key, null)?.takeIf { it.isNotBlank() }
+
+    fun setLineLabel(ctx: Context, key: String, name: String) {
+        val sp = ctx.getSharedPreferences(LABELS_PREF, Context.MODE_PRIVATE)
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) sp.edit().remove(key).apply()
+        else sp.edit().putString(key, trimmed).apply()
+    }
 }

@@ -48,7 +48,7 @@
       "name": "Smartys IPTV Player",
       "operatingSystem": "Android",
       "applicationCategory": "MultimediaApplication",
-      "softwareVersion": "0.8.53",
+      "softwareVersion": "0.8.54",
       "offers": {
         "@type": "Offer",
         "price": "0",
@@ -61,7 +61,7 @@
       "name": "Smartys IPTV Enigma2-Plugin",
       "operatingSystem": "OpenATV, OpenPLi, OpenViX, BlackHole, VTi, OpenVision, PurE2",
       "applicationCategory": "MultimediaApplication",
-      "softwareVersion": "0.5.16",
+      "softwareVersion": "0.5.32",
       "offers": {
         "@type": "Offer",
         "price": "0",
@@ -74,7 +74,7 @@
       "name": "Smartys IPTV Player für LG webOS",
       "operatingSystem": "webOS (LG Smart TV)",
       "applicationCategory": "MultimediaApplication",
-      "softwareVersion": "1.5.80",
+      "softwareVersion": "1.5.82",
       "offers": {
         "@type": "Offer",
         "price": "0",
@@ -199,14 +199,14 @@
 </div></nav>
 
 <header class="hero"><div class="wrap">
-  <div class="pill"><span class="live" aria-hidden="true"></span> Version 0.8.53 — Beta-Download verfügbar</div>
+  <div class="pill"><span class="live" aria-hidden="true"></span> Version 0.8.54 — Beta-Download verfügbar</div>
   <h1>Smartys Player — <span class="grad">unser Player, deine Lines.</span></h1>
   <p class="sub">Smartys Player ist der schlanke M3U-Player für Fire TV und Android. Sofortiges EPG, 4K, Auto-Reconnect — und deine Playlists verwaltest du selbst im Panel.</p>
   <div class="cta-row">
     <a class="btn gold" href="/m3u.html">M3U Creator (Demo-Sender)</a>
     <a class="btn ghost" href="https://panel.smartys.tech">Zum Panel</a>
   </div>
-  <p style="font-size:13px;color:var(--dim);margin-top:14px;">Android-App als Beta. Enigma2 (VU+/Dreambox) als Alpha. LG webOS v2.0 Beta (1.5.80). Samsung Tizen Beta (1.5.207).</p>
+  <p style="font-size:13px;color:var(--dim);margin-top:14px;">Android-App als Beta. Enigma2 (VU+/Dreambox) als Alpha. LG webOS v2.0 Beta (1.5.82). Samsung Tizen Beta (1.5.207).</p>
   <div class="stats">
     <div class="stat"><b>4K</b><span>Streaming</span></div>
     <div class="stat"><b>0 €</b><span>Einstieg</span></div>
@@ -269,7 +269,7 @@
   </div>
   <div class="cta-row" style="margin-top:32px;">
     <a class="btn gold" href="/download/enigma2">Enigma2-Download (IPK)</a>
-    <span class="build-badge">v0.5.16</span>
+    <span class="build-badge">v0.5.32</span>
   </div>
   <p style="font-size:13px;color:var(--dim);margin-top:14px;">Kompatibel mit OpenATV, OpenPLi, OpenViX, BlackHole, VTi, OpenVision, PurE2, OpenHDF, OpenSPA und weiteren Enigma2-Images. Alpha-Version — installieren per <code>opkg install</code>.</p>
 </div></section>
@@ -293,10 +293,11 @@
     <summary style="cursor:pointer;color:var(--gold);font-weight:600;font-size:14px;">Versionsverlauf (Changelog)</summary>
     <ul style="font-size:13px;color:var(--dim);line-height:1.8;margin:10px 0 0 18px;">
       <li><strong style="color:var(--text);">Desktop 2.4.2 — Linux</strong> — <b>Panel-EPG schließt Lücken einzelner Sender</b>: Provider-EPG behält Vorrang, fehlende Sender (VOX, sixx, 3sat, arte, Sky, DMAX …) kommen aus <i>panel.smartys.tech/epg/DE.xml</i>; Integrationstest mit 19 echten Sendern und Aliasen (Deluxe Musik → Deluxe Music, Sky Cinema Premieren → Sky Cinema Premiere). Aus 2.4.1: Panel-EPG ergänzt einzelne Provider-Lücken.</li>
-      <li><strong style="color:var(--text);">webOS 1.5.80 / 1.5.79</strong> — <b>Panel-EPG ergänzt jetzt immer alle fehlenden Sender</b> (nicht mehr nur bei leerem Provider-EPG), Provider-Daten behalten Vorrang; Alias <i>Deluxe Musik → Deluxe Music</i>, Regressionstest mit 19 gemeldeten Sendern.</li>
-      <li><strong style="color:var(--text);">Android 0.8.53 (Build 72)</strong> — <b>Panel-EPG ergänzt einzelne Provider-Lücken</b> (VOX, sixx, 3sat, arte u. a.) — gleiche EPG-Logik wie Desktop und webOS.</li>
+      <li><strong style="color:var(--text);">Desktop 2.4.2 — Windows (MSI)</strong> — <b>gleicher Funktionsstand wie Linux</b>: Panel-EPG schließt Lücken einzelner Sender, Provider-EPG behält Vorrang; Installer unsigniert (ProductVersion 2.4.2).</li>
+      <li><strong style="color:var(--text);">webOS 1.5.82</strong> — <b>EPG für Sky Cinema Premieren +24</b>, „No Data“-Platzhalter gefiltert; aus 1.5.81: <b>EPG für Sky Bundesliga 1–10 und Pro7Sat.1 UHD</b> (12 neue Aliase), leere Anbieter-IDs überspringen. Aus 1.5.80: Panel-EPG ergänzt alle fehlenden Sender (VOX, sixx, 3sat, arte, Sky).</li>
+      <li><strong style="color:var(--text);">Android 0.8.54 (Build 73)</strong> — <b>Line-Auswahl im Dialog scrollbar</b>: bei 9+ Lines passte der Dialog nicht mehr auf den Schirm und Lines ab dem 6. Eintrag waren unsichtbar — jetzt per Fernbedienung durchscrollbar. Aus 0.8.53: Panel-EPG ergänzt einzelne Provider-Lücken (VOX, sixx, 3sat, arte u. a.) — gleiche EPG-Logik wie Desktop und webOS.</li>
       <li><strong style="color:var(--text);">Tizen 1.5.207</strong> — <b>Panel-EPG ergänzt einzelne Sender</b> plus Namensfallback, wenn der Anbieter den Sendernamen anders schreibt.</li>
-      <li><strong style="color:var(--text);">Enigma2 0.5.16</strong> — OSD, EPG und Cache an webOS und Tizen angeglichen.</li>
+      <li><strong style="color:var(--text);">Enigma2 0.5.32</strong> — <b>EPG-Cache auf 3 h verkürzt</b> und beim Öffnen der Senderliste automatisch im Hintergrund nachgeladen (ProSieben Maxx zeigte sonst abends noch den Vormittags-Stand). Aus 0.5.31/0.5.30: <b>Standbild im Vollbild-Player behoben</b> — Live-Vorschau wird vor dem Vollbild gestoppt, Decoder per playService(None) zurückgesetzt; beim Beenden holt die App den vorherigen Sender zurück. Aus 0.5.29/0.5.24/0.5.23/0.5.22/0.5.21: <b>Live-TV-Senderliste wieder stabil</b> — „list indices must be integers" aus altem Listen-Cache und „cannot unpack non-iterable NoneType" in Kategorien, Senderliste, Suche und Streamplayer abgefangen, `_fetch()` liefert immer ein Tupel. Aus 0.5.28/0.5.27: Traceback-Logging nach <code>/home/root/logs/smarty_debug.log</code>. Aus 0.5.26: Plugin lädt nach einem Update immer die installierte Version (Modul-Cache wird geleert). Aus 0.5.25: <b>EXIT fragt nach</b> und stoppt laufende Streams. Aus 0.5.22: LAN-IP, WAN-IP und App-Version zusammen in der Statuszeile. Davor 0.5.20: LAN-IP und externe IP in den Einstellungen; 0.5.19: Last-Good-Liste je Line; 0.5.18: Line-Verbindungstest und verständliche Fehlermeldungen.</li>
       <li><strong style="color:var(--text);">Desktop 2.4.0 — Linux &amp; Windows</strong> — gemeinsamer Funktionsstand mit Provider-EPG plus Panel-Backup, <i>display-name</i>-/Alias-Zuordnung und internationalem Länderfilter; Logos in Senderliste und OSD, Cache &amp; Logos leeren, Gruppen umbenennen und sortieren, optionale Sendernummern sowie ein schnelleres EPG-Zeitraster. DEB/RPM enthalten nur Linux-Engines, MSI nur Windows-Engines.</li>
       <li><strong style="color:var(--text);">webOS 1.5.78</strong> — <b>Senderlogos in der Senderliste</b> (44×38 px vor Name/Nummer, fehlendes Logo verschwindet unsichtbar) mit größerem Abstand zum Kanalnamen; <b>OSD beim Senderwechsel 5&nbsp;s</b> eingeblendet, <b>CH+/CH−</b> schalten direkt durch, Fokus auf „← Zurück“ per Pfeil-hoch. Sammelstand 1.5.64–1.5.78: OSD im Android-Stil (Logo-Feld, EPG-Zeile, Restzeit, Laufbalken), alle Maße in <i>vw</i> statt fester Pixel, echtes transparentes Blau ohne <i>backdrop-filter</i> (webOS-Chromium rendert sonst einen schwarzen Block über dem Video), keine Dauer-Kopfzeile mehr, Medien-/Play-Pause-Tasten, <b>Ersatz-EPG vom eigenen Panel</b> (<i>panel.smartys.tech/epg/DE.xml</i>, 692 Sender), Länder-Prefix-Filter in der Liste und Fokus-Rücksprung auf den zuletzt gesehenen Sender.</li>
       <li><strong style="color:var(--text);">Android 0.8.52 (Build 71)</strong> — <b>Kanalnamen bereinigt</b>: führende Länder-Tags (<i>[DE]</i>, <i>|TR|</i>) und Kürzel (<i>DE -</i>, <i>UK :</i>) fallen in der Senderliste und im OSD weg; <b>OSD-Ausblendung beim Senderwechsel</b> auf 5&nbsp;s angeglichen.</li>
@@ -375,15 +376,15 @@
   <h2>Smart TV &amp; TV-Boxen.</h2>
   <p class="lead">Smartys M3U Player kommt auch auf deinen Fernseher: als native Smart TV App für LG &amp; Samsung — und als Android-App für Amazon Fire TV und Android-TV-Boxen (z.&nbsp;B. Cube).</p>
   <div class="grid">
-    <div class="card"><span class="ico" aria-hidden="true">📡</span><h3>Fire TV &amp; Cube (Android TV)</h3><p>Android-App für Amazon Fire TV und Android-TV-Boxen (z.&nbsp;B. Cube) — mit v0.8.53 getestet (neu: <b>Panel-EPG schließt Lücken einzelner Sender</b> — VOX, sixx, 3sat, arte &amp; Co. kommen aus dem eigenen Panel, auch wenn der Anbieter schon EPG liefert; dazu aus 0.8.52: <b>Kanalnamen ohne Länder-Tags</b> — <i>[DE]</i>, <i>|TR|</i>, <i>DE -</i> fallen in Liste und OSD weg, OSD-Ausblendung beim Umschalten auf 5&nbsp;s; dazu aus 0.8.50: <b>Kamera-Wand mit Raster-Modus</b> — alle Kameras als ein Stream, kein Standby mehr bei stummen Kameras, Quellen-Schalter; dazu „Meine Liste" pro Profil, Bildschirmschoner-Fix und einstellbare Cache-Dauer).</p></div>
+    <div class="card"><span class="ico" aria-hidden="true">📡</span><h3>Fire TV &amp; Cube (Android TV)</h3><p>Android-App für Amazon Fire TV und Android-TV-Boxen (z.&nbsp;B. Cube) — mit v0.8.54 getestet (neu: <b>Line-Auswahl im Dialog scrollbar</b> — bei vielen Lines bleiben alle per Fernbedienung erreichbar; dazu aus 0.8.53: <b>Panel-EPG schließt Lücken einzelner Sender</b> — VOX, sixx, 3sat, arte &amp; Co. kommen aus dem eigenen Panel, auch wenn der Anbieter schon EPG liefert; dazu aus 0.8.52: <b>Kanalnamen ohne Länder-Tags</b> — <i>[DE]</i>, <i>|TR|</i>, <i>DE -</i> fallen in Liste und OSD weg, OSD-Ausblendung beim Umschalten auf 5&nbsp;s; dazu aus 0.8.50: <b>Kamera-Wand mit Raster-Modus</b> — alle Kameras als ein Stream, kein Standby mehr bei stummen Kameras, Quellen-Schalter; dazu „Meine Liste" pro Profil, Bildschirmschoner-Fix und einstellbare Cache-Dauer).</p></div>
     <div class="card"><span class="ico" aria-hidden="true">🪶</span><h3>Alte Fire TV Sticks (Lite)</h3><p>Für Sticks der <b>1. und 2. Generation</b> (Android 5/7, ~1&nbsp;GB RAM, 96-MB-Speichergrenze). Eigene, abgespeckte App: größerer Arbeitsspeicher, EPG nur für die nächsten 24&nbsp;Stunden, kürzere Sendungsbeschreibungen, kleinerer Puffer. Neu in 0.1.2: <b>gibt vor jedem Kanalstart ungenutzte Hintergrunddienste frei</b> (Alexa, Bildschirmtastatur, Telemetrie) und schafft damit rund 70&nbsp;MB Luft. Gleiche Player-ID wie die normale App, gleiche Playlist — aber sie stürzt auf schwacher Hardware nicht mehr ab.</p></div>
-    <div class="card"><span class="ico" aria-hidden="true">📡</span><h3>LG (webOS) — com.smartys.tech</h3><p>Native App fürs LG TV: Live-TV, VOD, EPG-Raster über 6 Stunden, Suche. Neu in <b>1.5.80</b>: <b>Panel-EPG schließt Lücken einzelner Sender</b> (VOX, sixx, 3sat, arte, Sky &amp; Co., Alias Deluxe Musik → Deluxe Music); aus <b>1.5.78</b>: <b>Senderlogos in der Senderliste</b>, <b>OSD 5&nbsp;s beim Senderwechsel</b>, <b>CH+/CH−</b> per Fernbedienung, Fokus auf „Zurück“ — Sammelstand 1.5.64–1.5.78 mit <b>OSD im Android-Stil</b> (Logo-Feld, EPG-Zeile, Laufbalken), Maßen in <i>vw</i>, echt transparentem Blau und <b>Ersatz-EPG vom eigenen Panel</b>. Aus 1.5.63: <b>Suchfeld wieder per Fernbedienung erreichbar</b> — Tab-Zeile → runter → Suche in Live-TV, Filme und Serien (vorher nur mit der Maus). Aus 1.5.62: <b>Gruppen verwalten wie am Desktop</b> (Long-Press-Menü: Nummer/A–Z/Manuell, alles markiert → auswählen → Rest ausblenden), <b>Vorschaufenster</b> mit EPG an der Senderliste, <b>Merken</b>-Tab für Filme/Serien, <b>IMDb-/Trailer-Infos</b> im Detail und ein <b>transparentes OSD</b> mit Laufzeitbalken & Uhrzeit. Basis (1.4.0): <b>native Hardware-Wiedergabe</b> — Bild nach ~1,5 s, Sofort-Start aus Cache, Zap-Prefetch, Speicherwächter. Installation als .ipk per Dev-Mode — <a href="/webos-install.html" style="color:var(--gold);">Schritt-für-Schritt-Anleitung</a>.</p></div>
+    <div class="card"><span class="ico" aria-hidden="true">📡</span><h3>LG (webOS) — com.smartys.tech</h3><p>Native App fürs LG TV: Live-TV, VOD, EPG-Raster über 6 Stunden, Suche. Neu in <b>1.5.82</b>: <b>EPG für Sky Cinema Premieren +24</b>, „No Data“-Filter (52 Kanäle); aus 1.5.81: <b>EPG für Sky Bundesliga 1–10 und Pro7Sat.1 UHD</b>; aus <b>1.5.80</b>: <b>Panel-EPG ergänzt alle fehlenden Sender</b> (VOX, sixx, 3sat, arte, Sky); aus <b>1.5.78</b>: <b>Senderlogos in der Senderliste</b>, <b>OSD 5&nbsp;s beim Senderwechsel</b>, <b>CH+/CH−</b> per Fernbedienung, Fokus auf „Zurück“ — Sammelstand 1.5.64–1.5.78 mit <b>OSD im Android-Stil</b> (Logo-Feld, EPG-Zeile, Laufbalken), Maßen in <i>vw</i>, echt transparentem Blau und <b>Ersatz-EPG vom eigenen Panel</b>. Aus 1.5.63: <b>Suchfeld wieder per Fernbedienung erreichbar</b> — Tab-Zeile → runter → Suche in Live-TV, Filme und Serien (vorher nur mit der Maus). Aus 1.5.62: <b>Gruppen verwalten wie am Desktop</b> (Long-Press-Menü: Nummer/A–Z/Manuell, alles markiert → auswählen → Rest ausblenden), <b>Vorschaufenster</b> mit EPG an der Senderliste, <b>Merken</b>-Tab für Filme/Serien, <b>IMDb-/Trailer-Infos</b> im Detail und ein <b>transparentes OSD</b> mit Laufzeitbalken & Uhrzeit. Basis (1.4.0): <b>native Hardware-Wiedergabe</b> — Bild nach ~1,5 s, Sofort-Start aus Cache, Zap-Prefetch, Speicherwächter. Installation als .ipk per Dev-Mode — <a href="/webos-install.html" style="color:var(--gold);">Schritt-für-Schritt-Anleitung</a>.</p></div>
     <div class="card"><span class="ico" aria-hidden="true">📡</span><h3>Samsung (Tizen) — SmartysIPTV</h3><p>Native App für Samsung Smart TVs (ab 2018) — Live-TV, Filme &amp; Serien, EPG, Suche, Jellyfin, Kameras. Neu in <b>1.5.207</b>: <b>Panel-EPG ergänzt einzelne Sender</b> samt Namensfallback. Aus <b>1.5.203</b>: <b>Beschreibung zu jedem Film</b> (TMDB auf Deutsch, ohne QR-Code) und <b>IMDb-Infos auf Knopfdruck</b>. Aus <b>1.5.202</b>: <b>Player randlos</b> (kein schwarzer Rahmen um den Film) und <b>Fortsetzen</b> merkt sich die Stelle auch beim Pausieren. Aus <b>1.5.201</b>: <b>Suchfeld wieder per Fernbedienung erreichbar</b> (Tab-Zeile → runter → Suche, in Live-TV, Filme und Serien; OK öffnet die Tastatur). Aus <b>1.5.199</b>: <b>Player-ID und Pairing-Passwort aus der Geräte-DUID</b> — sie bleiben bei Update und Neuinstallation gleich; <b>Live-HLS über hls.js</b> auch auf Tizen 9 (behebt 403, wenn die Line auf einen anderen Host umleitet); Passwortfeld per OK fokussierbar. Dazu aus 1.5.192: Einstellungen als <b>Kachel-Startseite</b>, <b>eine Schriftgröße</b> überall, Kamera-Wand als <b>ein Sammel-Stream</b> mit Live-Kanten-Ausgleich, Jellyfin-Inhalte direkt in Filme &amp; Serien. Installation als <b>.wgt per Tizen-Studio / Developer-Mode</b> — <a href="https://forum.smartys.tech/d/21-installationsanleitung-samsung-tizen-developer-mode-smartys-m3u-player" style="color:var(--gold);">Schritt-für-Schritt-Anleitung</a>.</p></div>
   </div>
   <div class="cta-row" style="margin-top:32px;">
-    <a class="btn gold" href="/download/player">Smartys M3U Player v0.8.53 (Fire TV &amp; Cube, APK)</a>
+    <a class="btn gold" href="/download/player">Smartys M3U Player v0.8.54 (Fire TV &amp; Cube, APK)</a>
     <a class="btn ghost" href="/download/player_lite">Smartys M3U Player <b>Lite v0.1.19</b> (alte Fire TV Sticks, APK)</a>
-    <a class="btn gold" href="/download/player_webos">Smartys M3U Player com.smartys.tech v1.5.80 (LG webOS, IPK)</a>
+    <a class="btn gold" href="/download/player_webos">Smartys M3U Player com.smartys.tech v1.5.82 (LG webOS, IPK)</a>
     <a class="btn gold" href="/download/player_tizen">Smartys M3U Player v1.5.207 (Samsung Tizen, .wgt)</a>
   </div>
   <p style="font-size:13px;color:var(--dim);margin-top:14px;">Alle Downloads tragen die Versionsnummer im Dateinamen. LG-Installation (Dev-Mode + .ipk) erklärt Schritt für Schritt im <a href="https://forum.smartys.tech/t/smartys-iptv-webos" style="color:var(--gold);">Forum → Smartys IPTV webOS</a>.</p>

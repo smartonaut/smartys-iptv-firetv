@@ -1327,6 +1327,10 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit, onSwitchProfile: () -
                 BtnSmall("Profil wechseln (alle Profile)") { onSwitchProfile() }
 
                 // Auswahl: welche Line (Panel-Provider) gehoert zu diesem Profil?
+                // 0.8.54: Jede Line ist benennbar (✎) — eigene Namen statt der
+                // nackten Xtream-Codes.
+                var renameLineKey by remember { mutableStateOf<String?>(null) }
+                var renameLineText by remember { mutableStateOf("") }
                 lineDialogFor?.let { prof ->
                     AlertDialog(
                         onDismissRequest = { lineDialogFor = null },
@@ -1335,7 +1339,14 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit, onSwitchProfile: () -
                                 color = Color(0xFFE8EEFC), fontSize = 18.sp)
                         },
                         text = {
-                            Column {
+                            // 0.8.54: Mit 9+ Lines war der Dialog-Inhalt hoeher als
+                            // der Screen und ohne Modifier nicht scrollbar — auf dem
+                            // Fire-TV blieben die Lines ab dem 6. Eintrag unsichtbar.
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                            ) {
                                 Text("Welche Line aus dem Panel nutzt dieses Profil?",
                                     color = Color(0xFF8FA3C8), fontSize = 13.sp)
                                 Spacer(Modifier.height(10.dp))
@@ -1345,18 +1356,62 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit, onSwitchProfile: () -
                                     lineDialogFor = null
                                 }
                                 Spacer(Modifier.height(6.dp))
-                                availableLines.forEach { (idx, label) ->
-                                    BtnSmall(label, selected = vm.lineLabelFor(prof.id) == label) {
-                                        vm.setProfileLine(prof.id, idx)
-                                        lineDialogFor = null
+                                vm.lineEntries().forEach { (idx, label, key) ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        BtnSmall(label,
+                                            selected = vm.lineLabelFor(prof.id) == label) {
+                                            vm.setProfileLine(prof.id, idx)
+                                            lineDialogFor = null
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        BtnSmall("✎",
+                                            selected = false) {
+                                            renameLineKey = key
+                                            renameLineText = vm.lineLabelAt(idx)
+                                        }
                                     }
                                     Spacer(Modifier.height(6.dp))
                                 }
+                                Text(
+                                    "✎ = Line umbenennen (eigener Name statt der Xtream-Kennung).",
+                                    color = Color(0xFF6B7A99), fontSize = 11.sp
+                                )
                             }
                         },
                         confirmButton = {
                             TextButton(onClick = { lineDialogFor = null }) {
                                 Text("Fertig", color = Color(0xFFFFC94D), fontSize = 15.sp)
+                            }
+                        },
+                        containerColor = Color(0xFF10141F)
+                    )
+                }
+                // 0.8.54: Line-Benennungsdialog (eigener Name).
+                if (renameLineKey != null) {
+                    AlertDialog(
+                        onDismissRequest = { renameLineKey = null },
+                        title = {
+                            Text("Line umbenennen",
+                                color = Color(0xFFE8EEFC), fontSize = 18.sp)
+                        },
+                        text = {
+                            OutlinedTextField(
+                                value = renameLineText,
+                                onValueChange = { renameLineText = it },
+                                singleLine = true,
+                                label = { Text("Name der Line (leer = Standard)", fontSize = 12.sp) }
+                            )
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                vm.setLineName(renameLineKey ?: "", renameLineText)
+                                renameLineKey = null
+                            }) { Text("Speichern", fontSize = 12.sp) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { renameLineKey = null }) {
+                                Text("Abbrechen", color = Color(0xFF8FA3C8), fontSize = 13.sp)
                             }
                         },
                         containerColor = Color(0xFF10141F)

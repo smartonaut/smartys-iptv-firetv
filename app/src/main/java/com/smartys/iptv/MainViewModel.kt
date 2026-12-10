@@ -574,6 +574,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Anzeigename einer Line fuer die Auswahl. */
     private fun lineLabel(c: CredStore.Creds, idx: Int): String {
+        // 0.8.54: Eigener Name hat Vorrang ("Alex" statt "Line 3 · host (a849…)").
+        CredStore.lineLabel(getApplication(), c.key)?.let { return it }
         val host = c.url.removePrefix("http://").removePrefix("https://").trimEnd('/')
         return if (c.user.isBlank()) "Line ${idx + 1} · $host"
         else "Line ${idx + 1} · $host (${c.user})"
@@ -581,6 +583,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Alle Lines fuer die Auswahl in den Einstellungen. */
     fun lines(): List<Pair<Int, String>> = allProviders.mapIndexed { i, c -> i to lineLabel(c, i) }
+
+    /**
+     * 0.8.54: Line-Eintraege fuer den Line-Dialog — (idx, label, key).
+     * Der Key ist stabil (url|user) und schluesselt die eigenen Namen im Store.
+     */
+    fun lineEntries(): List<Triple<Int, String, String>> =
+        allProviders.mapIndexed { i, c -> Triple(i, lineLabel(c, i), c.key) }
+
+    /** Eigene Line-Umbenennung (leerer Name loescht das Label wieder). */
+    fun setLineName(key: String, name: String) {
+        CredStore.setLineLabel(getApplication(), key, name)
+    }
+
+    /** Der gerade angezeigte Label-Text einer Line (fuer das Umbenennen-Dialog). */
+    fun lineLabelAt(idx: Int): String =
+        allProviders.getOrNull(idx)?.let { lineLabel(it, idx) } ?: ""
 
     /** Name der Line, die an einem Profil haengt (null = "Automatisch"). */
     fun lineLabelFor(profileId: String): String? {
