@@ -3,6 +3,25 @@
 Neueste Aenderungen oben. Versionen ohne eigenen Eintrag waren Zwischenbauten
 derselben Aenderungen (Versionsbump waehrend der Diagnose am Geraet).
 
+## 0.8.55 (Build 74) — 11.12.2026
+
+- **EPG-Zeile im OSD tickt wieder:** Die Zeile (laufende Sendung, Balken,
+  Uhr) wurde nur EINMAL pro Kanalbeitritt berechnet (`remember`) und friererte
+  danach ein — wer stundenlang auf dem Sender blieb und dann OK drückte, sah
+  noch die Sendung von oben („Dracula Untold" über 14:21 hinaus). Alle 15
+  Sekunden rechnet das OSD jetzt Zeile, Balken und Uhrzeit neu, solange es
+  offen ist.
+- **OSD-Aufruf prüft die EPG-Frische:** Sind die EPG-Daten älter als 2 Stunden
+  oder läuft für den Kanal gerade „keine“ Sendung, stößt der OK-Aufruf eine
+  Nachladung an (5 Minuten Drossel, im Hintergrund). Zusätzlich bleibt der
+  Datenstand bei Fehlschlag unangetastet.
+- **OSD über die volle Breite:** Der 520-dp-Kasten unten links ist jetzt ein
+  Balken unten über die ganze Bildschirmbreite im gleichen Stil (gleiche
+  Farben, obere Ecken gerundet).
+- **Uhrzeit rechts im OSD:** aktuelle Uhr in fett rechts neben Kanalname.
+- Vor der Änderung Snapshots: `backups/appsrc_..._osd-0.8.55.tgz` +
+  `backups/edits-0.8.55.diff`.
+
 ## 0.8.54 (Build 73) — 10.12.2026
 
 - **Line-Dialog scrollbar:** Bei 9+ Lines wurde im "Line für Profil"-Dialog der Inhalt

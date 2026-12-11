@@ -2816,7 +2816,35 @@ fun PlayerScreen(
     var volOverlay by remember { mutableStateOf(-1f) }
     var volShownAt by remember { mutableStateOf(0L) }
     var showReplay by remember { mutableStateOf(false) }
-    val epgInfo = remember(channel.streamId, vm.epgVersion.value) { vm.nowNext(channel) }
+    /* 0.8.55: OSD-Takt. Die EPG-Zeile wurde nur EINMAL pro Kanalbeitritt
+       berechnet und frierte danach ein — wer stundenlang auf dem Sender blieb,
+       sah beim OSD-Aufruf noch die Sendung von oben. Der 15-Sekunden-Takt
+       treibt Zeile, Balken und Uhr neu, solange das OSD offen ist. */
+    var osdTick by remember { mutableStateOf(0L) }
+    LaunchedEffect(showOverlay, channel.streamId) {
+        if (!showOverlay) return@LaunchedEffect
+        while (true) {
+            osdTick = System.currentTimeMillis()
+            kotlinx.coroutines.delay(15_000)
+        }
+    }
+    val epgInfo = remember(channel.streamId, vm.epgVersion.value, osdTick) { vm.nowNext(channel) }
+
+    /* 0.8.55: OSD-Aufruf prueft die EPG-Frische und stoesst beim Bedarf eine
+       Nachladung an (5 Minuten Drosselt, laeuft im Hintergrund). Daten stehen
+       schon korrekt da? Wird nur die Zeile neu geloest — wie oben. */
+    var letzteAutoEpg by remember { mutableStateOf(0L) }
+    LaunchedEffect(showOverlay, channel.streamId) {
+        if (!showOverlay) return@LaunchedEffect
+        val jetzt = System.currentTimeMillis()
+        val alt = XmltvEpg.lastRefreshMs == 0L || jetzt - XmltvEpg.lastRefreshMs > 2 * 3600_000L
+        val (curEpg, _) = vm.nowNext(channel)
+        val luecke = curEpg == null || (curEpg.stop in 1..jetzt)
+        if ((alt || luecke) && !vm.epgBusy.value && jetzt - letzteAutoEpg > 5 * 60_000L) {
+            letzteAutoEpg = jetzt
+            vm.loadXmltvEpg()
+        }
+    }
 
     // ---- Aufnahme (Menu-Taste) ----
     val appCtx = androidx.compose.ui.platform.LocalContext.current
@@ -2949,16 +2977,17 @@ fun PlayerScreen(
 
         // OSD (002-Stil: Logo + Fortschrittsbalken)
         if (showOverlay) {
+            /* 0.8.55: OSD unten ueber die GANZE Breite (gleicher Stil, nur
+               breiter — kein 520dp-Kasten mehr). Obere Ecken gerundet. */
             Column(
                 Modifier
                     .align(Alignment.BottomStart)
-                    .padding(28.dp)
-                    .width(520.dp)
+                    .fillMaxWidth()
                     .background(
                         androidx.compose.ui.graphics.Color(0x660B0E14),
-                        MaterialTheme.shapes.large
+                        RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
                     )
-                    .padding(horizontal = 24.dp, vertical = 18.dp)
+                    .padding(horizontal = 28.dp, vertical = 18.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AsyncImage(
@@ -2972,8 +3001,7 @@ fun PlayerScreen(
                     )
                     Spacer(Modifier.width(20.dp))
                     Column {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(XmltvEpg.cleanDisplayTitle(channel.name), color = Color(0xFFE8EEFC), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.Bottom) {                            Text(XmltvEpg.cleanDisplayTitle(channel.name), color = Color(0xFFE8EEFC), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                             if (recording) {
                                 Spacer(Modifier.width(14.dp))
                                 Text(
@@ -3000,10 +3028,17 @@ fun PlayerScreen(
                             color = Color(0xFF6B7A99), fontSize = 13.sp
                         )
                     }
+                    /* 0.8.55: Aktuelle Uhrzeit rechts im OSD */
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        XmltvEpg.hhmm(if (osdTick > 0L) osdTick else System.currentTimeMillis()),
+                        color = Color(0xFFE8EEFC), fontSize = 20.sp, fontWeight = FontWeight.Bold
+                    )
                 }
                 Spacer(Modifier.height(12.dp))
                 epgInfo.first?.let { cur ->
-                    val prog = remember(cur.start, cur.stop) {
+                    /* 0.8.55: ohne remember — der Takt (osdTick) laedt neu auf. */
+                    val prog = run {
                         val s = cur.start; val e = cur.stop
                         val now = System.currentTimeMillis()
                         when {
