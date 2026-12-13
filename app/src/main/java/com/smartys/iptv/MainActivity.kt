@@ -703,6 +703,45 @@ fun MainTabs(current: String, onChange: (String) -> Unit) {
     }
 }
 
+/* 0.8.56: Kopfzeile oben links — Verhalten aus webOS 1.5.66 uebernommen:
+   Zurueck-Knopf UND Anzeige (Sender beim Live-TV, Filmtitel beim VOD)
+   erscheinen und verschwinden GEMEINSAM mit dem OSD. Ohne OSD bleibt oben
+   nur das Bild. */
+@Composable
+fun PlayerTopBar(
+    titel: String,
+    sichtbar: Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (!sichtbar) return
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Color(0xCC000000), Color(0x00000000))
+                )
+            )
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(onClick = onBack) {
+            Text(
+                "← Zurück", color = Color.White, fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            titel,
+            color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
 @Composable
 fun VodPlayerScreen(
     vod: VodPlayback,
@@ -718,6 +757,8 @@ fun VodPlayerScreen(
 ) {
     var showOsd by remember { mutableStateOf(false) }
     var osdMsg by remember { mutableStateOf("") }
+    /* 0.8.56: Fokus-Zielscheibe der Player-Flaeche (siehe Auto-Hide unten). */
+    val rootFr = remember { FocusRequester() }
     var textureView by remember { mutableStateOf<android.view.TextureView?>(null) }
     var fullscreen by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -749,6 +790,11 @@ fun VodPlayerScreen(
         if (showOsd) {
             kotlinx.coroutines.delay(2500)
             showOsd = false
+            /* 0.8.56: Die Kopfzeile verschwindet gerade mit dem OSD. sass der
+               Fokus auf ihrem Zurueck-Knopf, wandert er jetzt zurueck auf die
+               Player-Flaeche — sonst faengt nach dem Ausblenden keine Taste
+               (Zurueck, OK, Spulen) mehr ein. */
+            try { rootFr.requestFocus() } catch (e: IllegalStateException) { }
         }
     }
 
@@ -795,6 +841,7 @@ fun VodPlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusable()
+            .focusRequester(rootFr)
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (keyEvent.key) {
@@ -898,9 +945,14 @@ fun VodPlayerScreen(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        TextButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(16.dp)) {
-            Text("← ${vod.title}", color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        /* 0.8.56: Kopfzeile oben links — nur zusammen mit dem OSD sichtbar
+           (vorher ein dauerhafter Knopf mit Filmtitel). */
+        PlayerTopBar(
+            titel = vod.title,
+            sichtbar = showOsd,
+            onBack = onBack,
+            modifier = Modifier.align(Alignment.TopStart)
+        )
         if (showOsd) {
             Column(
                 Modifier
@@ -3111,11 +3163,16 @@ fun PlayerScreen(
                     }
                 }
             }
-            TextButton(
-                onClick = onBack,
-                modifier = Modifier.align(Alignment.TopEnd).padding(24.dp)
-            ) { Text("← Zurück", color = Color.White) }
         }
+
+        /* 0.8.56: Kopfzeile oben links (webOS 1.5.66) — Zurueck-Knopf UND
+           Sendername erscheinen und verschwinden GEMEINSAM mit dem OSD. */
+        PlayerTopBar(
+            titel = XmltvEpg.cleanDisplayTitle(channel.name),
+            sichtbar = showOverlay,
+            onBack = onBack,
+            modifier = Modifier.align(Alignment.TopStart)
+        )
 
         // ---- Lautstaerke-Anzeige ----
         // Die alte Fire-TV-Fernbedienung hat keine Volume-Tasten; im Player

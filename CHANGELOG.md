@@ -3,6 +3,21 @@
 Neueste Aenderungen oben. Versionen ohne eigenen Eintrag waren Zwischenbauten
 derselben Aenderungen (Versionsbump waehrend der Diagnose am Geraet).
 
+## 0.8.56 (Build 75) — 13.12.2026
+
+- **Kopfzeile oben links wie auf webOS:** Zurück-Knopf und Anzeige (Sendername
+  beim Live-TV, Filmtitel beim Film) stehen jetzt oben links und werden
+  GLEICHZEITIG mit dem OSD ein- und ausgeblendet. Ohne OSD ist oben nur noch
+  das Bild zu sehen — vorher stand der Titelknopf im Film-Player dauerhaft
+  über dem Bild, im Live-TV saß „Zurück" oben rechts.
+- **Fokus-Sicherung beim Ausblenden (nur Film-Player):** Räumt die Kopfzeile
+  den Fokus ihres Zurück-Knopfs nicht mehr rückstandslos ab, sondern gibt ihn
+  an die Player-Fläche zurück — sonst wären nach dem Ausblenden keine Tasten
+  mehr angekommen.
+- Neue Komposable `PlayerTopBar` (MainActivity.kt), von Live- und
+  VOD-Player gemeinsam genutzt.
+- Vor der Änderung Snapshot: `backups/appsrc_topbar_20261213/`.
+
 ## 0.8.55 (Build 74) — 11.12.2026
 
 - **EPG-Zeile im OSD tickt wieder:** Die Zeile (laufende Sendung, Balken,
