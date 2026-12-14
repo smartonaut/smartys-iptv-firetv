@@ -3,6 +3,43 @@
 Neueste Aenderungen oben. Versionen ohne eigenen Eintrag waren Zwischenbauten
 derselben Aenderungen (Versionsbump waehrend der Diagnose am Geraet).
 
+## 0.8.57 (Build 76) — 14.12.2026
+
+Rework-Stand aus dem Review vom 13.12.: Kindersicherung, Tempo, richtige Line
+und Zugangsdaten. Erstmals mit aktivem **R8/Proguard** (APK 12,5 MB → 3,9 MB).
+
+- **Kindersicherung entsperrt wieder:** Das PIN-Feld bekommt eine eigene
+  „✓ Entsperren“-Zeile, die jede eingegebene Länge ab 4 Ziffern abschickt
+  (vorher nur bei exakt 6 — 4- und 5-stellige PINs sperrten dauerhaft aus, bis
+  die App-Daten gelöscht wurden). „PIN ändern“ verlangt jetzt die alte PIN.
+- **Senderliste deutlich schneller:** `ChannelPrefs.apply` und
+  `CategoryPrefs.applyTo` arbeiten mit HashMap/HashSet statt linearer Suche —
+  bei rund 21.000 Kanälen waren das ~441 Mio Vergleiche pro Lauf (Sekunden-
+  blockade/ANR auf dem Stick), jetzt O(n).
+- **`CredStore` neu:** EncryptedSharedPreferences ab API 23, Keystore-Pfad für
+  die Handy-App und Software-AES-GCM (PBKDF2 aus dem Geräte-Seed) unter API 22
+  — auf Fire OS 5 stürzte jeder Zugriff ab. Kein Klartext-Fallback mehr;
+  Player-ID und Pairing-Passwort liegen in einer eigenen Prefs-Datei und sind
+  als einziges im Google-Backup, die Line-Zugangsdaten nicht.
+- **Filme und Serien laufen über die richtige Line:** `VodStream`/`SeriesStream`
+  tragen einen `providerIndex`, das ViewModel baut die URL über
+  `movieUrlFor`/`episodeUrlFor`/`downloadUrlFor`; auch Replay und Short-EPG
+  nutzen die Line des Kanals (vorher immer die primäre → 403/leere Streams).
+- **Keine Zugangsdaten im Log:** neues `LogMask` maskiert Line-Benutzer und
+  -Passwort in allen Logcat-Stellen (Live, Aufnahme, Vorschau, Login, XMLTV).
+- **Vorschau-Leak behoben** (Decoder/Puffer wird beim Fokuswechsel freigegeben),
+  Kamera-Kacheln starten gestaffelt, LAN-Suche merkt den antwortenden Host.
+- **Kategorie verschieben** als reine Funktion `moveBlockIn` mit 7 Unit-Tests
+  (Off-by-one: der Block landete hinter dem ganzen Rest).
+- `XtreamSanitize` wirft Einträge mit fehlenden Pflichtfeldern weg (Gson
+  instanziiert per Unsafe und umgeht Kotlin-Nullchecks).
+- Downloads speichern kein Line-Passwort mehr in den Prefs (nur `providerIndex`
+  + `urlProvider`-Hook), Fortschritt alle 500 ms statt pro 64-KB-Block.
+- XMLTV-Zeiten numerisch geparst, `ChannelGrid` ohne `indexOfFirst` pro Frame,
+  Versionsstrings aus `BuildConfig`, HTTP-Status statt String-Match bei 509/429.
+- tv-Flavor `versionCode 76` / `versionName 0.8.57`; phone 0.8.10 und lite 0.1.19
+  unverändert.
+
 ## 0.8.56 (Build 75) — 13.12.2026
 
 - **Kopfzeile oben links wie auf webOS:** Zurück-Knopf und Anzeige (Sendername
