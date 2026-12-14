@@ -81,8 +81,19 @@ object ChannelPrefs {
             "name" -> visible.sortedBy { it.name.lowercase() }
             "manual" -> {
                 val order = orderIds(ctx)
-                val inOrder = order.mapNotNull { id -> visible.firstOrNull { it.streamId == id } }
-                val rest = visible.filter { it.streamId !in order }.sortedBy { it.num ?: 0 }
+                // O(n) statt O(n²): pro Order-ID linear in ~21.000 Kanälen zu
+                // suchen (441 Mio. Vergleiche pro apply()-Lauf) hat den Stick bei
+                // "Nach oben" sekundenlang blockiert (ANR-Gefahr, Bug-Report P1).
+                // Einmal indexieren, dann abbilden.
+                val byId = HashMap<String, LiveStream>(visible.size * 2)
+                for (ch in visible) if (!byId.containsKey(ch.streamId)) byId[ch.streamId] = ch
+                val used = HashSet<String>(order.size * 2)
+                val inOrder = ArrayList<LiveStream>(order.size)
+                for (id in order) {
+                    val ch = byId[id]
+                    if (ch != null && used.add(id)) inOrder += ch
+                }
+                val rest = visible.filter { it.streamId !in used }.sortedBy { it.num ?: 0 }
                 inOrder + rest
             }
             else -> visible.sortedBy { it.num ?: 0 }

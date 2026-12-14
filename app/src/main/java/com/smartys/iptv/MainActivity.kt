@@ -69,9 +69,12 @@ class MainActivity : ComponentActivity() {
 
         // Debug/Auto-Login per Start-Extra (z.B. via adb):
         // am start -n com.smartys.iptv/.MainActivity --es url http://tv.smarty.tips --es user X --es pass Y
-        val autoUrl = intent.getStringExtra("url")
-        val autoUser = intent.getStringExtra("user")
-        val autoPass = intent.getStringExtra("pass")
+        // NUR in Debug-Builds: Die Activity ist exported — in Release koennte jede
+        // App auf dem Geraet ueber diese Extras eine beliebige (fremde) Line
+        // injizieren (Bug-Report P2-18).
+        val autoUrl = if (BuildConfig.DEBUG) intent.getStringExtra("url") else null
+        val autoUser = if (BuildConfig.DEBUG) intent.getStringExtra("user") else null
+        val autoPass = if (BuildConfig.DEBUG) intent.getStringExtra("pass") else null
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -186,39 +189,10 @@ fun App(vm: MainViewModel = viewModel(), autoUrl: String? = null, autoUser: Stri
     val lastSeriesId = remember { mutableStateOf<String?>(null) }
     // Parental Control: PIN-Gate beim Start
     var pinUnlocked by remember { mutableStateOf(!ParentalControl.isEnabled(appCtx)) }
-    // Preview-Zustand (für Live-TV PIP-Vorschau)
-    var previewUrl by remember { mutableStateOf<String?>(null) }
-    var previewActive by remember { mutableStateOf(false) }
-    val previewPlayer = remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
-
-    // Timer für Debounce (Vorschau erst nach 600ms starten)
-    var previewTimerJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-
-    fun startPreview(url: String) {
-        previewTimerJob?.cancel()
-        previewTimerJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
-            kotlinx.coroutines.delay(600)
-            previewUrl = url
-            previewActive = true
-            if (previewPlayer.value == null) {
-                previewPlayer.value = androidx.media3.exoplayer.ExoPlayer.Builder(appCtx).build().apply {
-                    volume = 0f // Vorschau immer stumm
-                    repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
-                }
-            }
-            previewPlayer.value?.apply {
-                setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
-                prepare()
-                playWhenReady = true
-            }
-        }
-    }
-
-    fun stopPreview() {
-        previewTimerJob?.cancel()
-        previewActive = false
-        previewUrl = null
-    }
+    // Preview-Zustand (für Live-TV PIP-Vorschau): definiert der Live-Tab selbst.
+    // Die frühere, zweite Implementierung hier war toter Code (von der inneren
+    // überschattet) und wurde mit dem Bug-Report P2-6 entfernt — inkl. ihres
+    // Leaks (Player wurde nie released).
 
     // Profil-Auswahl: aktives Profil (null = Picker anzeigen). Beim Start default anlegen.
     var activeProfile by remember { mutableStateOf<Profile?>(null) }
@@ -276,18 +250,24 @@ fun App(vm: MainViewModel = viewModel(), autoUrl: String? = null, autoUser: Stri
         player.value?.shutdown()
     }
 
-    // Auto-Save der VOD-Position: alle 2 Minuten sichern, damit auch ein
-    // unsauberes Verlassen (Fehldruck, Home-Taste, App-Kill) fortsetzbar bleibt.
+    // Auto-Save der VOD-Position: alle 30 s (statt 2 min) und nur bei Bewegung
+    // >= 5 s — Fire OS räumt aggressiv ab, und ein Kill kostete bisher bis zu
+    // 2 Minuten Fortschritt (Bug-Report P3-35). Die 5-Sekunden-Schwelle
+    // verhindert Schreiblast im Sekundentakt.
     // Läuft nur solange ein VOD-Titel aktiv ist.
     LaunchedEffect(vodPlaying.value) {
         if (vodPlaying.value == null) return@LaunchedEffect
+        var lastSaved = -1L
         while (true) {
-            kotlinx.coroutines.delay(120_000L)
+            kotlinx.coroutines.delay(30_000L)
             val vod = vodPlaying.value ?: break
             val exo = player.value?.player
             if (exo != null) {
                 val pos = exo.currentPosition
-                if (pos > 0L) ResumeStore.save(appCtx, vod.key, pos, exo.duration)
+                if (pos > 0L && kotlin.math.abs(pos - lastSaved) >= 5_000L) {
+                    ResumeStore.save(appCtx, vod.key, pos, exo.duration)
+                    lastSaved = pos
+                }
             }
         }
     }
@@ -499,7 +479,8 @@ fun App(vm: MainViewModel = viewModel(), autoUrl: String? = null, autoUser: Stri
                         onBack = { showEpg = false }
                     )
                     cur != null -> PlayerScreen(
-                        vm = vm, player = player.value?.player, channel = cur,
+                        vm = vm, player = player.value?.player,
+                        live = player.value, channel = cur,
                         channels = s.channels,
                         onPlay = play,
                         onBack = { playing.value = null; player.value?.shutdown() }
@@ -540,6 +521,7 @@ fun App(vm: MainViewModel = viewModel(), autoUrl: String? = null, autoUser: Stri
             var previewTimerJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
             fun startPreview(url: String) {
+                if (url.isBlank()) return   // ohne Provider-Line: keine Vorschau bauen
                 previewTimerJob?.cancel()
                 previewTimerJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
                     kotlinx.coroutines.delay(600)
@@ -560,8 +542,19 @@ fun App(vm: MainViewModel = viewModel(), autoUrl: String? = null, autoUser: Stri
             fun stopPreview() {
                 previewActive = false
                 previewTimerJob?.cancel()
-                previewPlayer.value?.stop()
+                // release() statt nur stop()+verwerfen: ohne Release bleiben die
+                // nativen Decoder-/Puffer-Ressourcen bei jedem Fokuswechsel
+                // geleckt (Bug-Report P2-6).
+                previewPlayer.value?.release()
                 previewPlayer.value = null
+            }
+            // Auch beim Verlassen des Live-Tabs: kein Preview-Player ueberleben lassen.
+            DisposableEffect(Unit) {
+                onDispose {
+                    previewTimerJob?.cancel()
+                    previewPlayer.value?.release()
+                    previewPlayer.value = null
+                }
             }
                             MainTabs(current = mainTab, onChange = { mainTab = it })
                             when (mainTab) {
@@ -1161,15 +1154,29 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit, onSwitchProfile: () -
         if (clamped != saved) PlayPrefs.setBufferSec(ctx, clamped)
         mutableStateOf(clamped)
     }
-    val recs = remember(storageTick) {
-        if (recDir.exists()) recDir.listFiles()?.filter { it.length() > 0 }
-            ?.sortedByDescending { it.lastModified() } ?: emptyList()
-        else emptyList()
-    }
+    // Dateibaum-Durchläufe gehören nicht in den Composition-Thread: ein
+    // walkTopDown über den Logo-/EPG-Cache blockierte beim Oeffnen der
+    // Einstellungen auf schwachen Sticks spuerbar (Bug-Report P3-28).
+    // Beides laeuft jetzt auf IO; null = wird noch ermittelt.
+    var recs by remember(storageTick) { mutableStateOf<List<File>>(emptyList()) }
+    var storageBytes by remember(storageTick) { mutableStateOf<Pair<Long, Long>?>(null) }
 
     fun dirBytes(d: File): Long {
         if (!d.exists()) return 0L
         return d.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    LaunchedEffect(storageTick) {
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val cache = dirBytes(cacheDir) + dirBytes(logoDir)
+            val dl = dirBytes(dlDir)
+            val rs = if (recDir.exists()) recDir.listFiles()?.filter { it.length() > 0 }
+                ?.sortedByDescending { it.lastModified() } ?: emptyList()
+            else emptyList()
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                recs = rs; storageBytes = cache to dl
+            }
+        }
     }
     fun mb(l: Long) = String.format(java.util.Locale.GERMAN, "%.1f MB", l / 1048576.0)
 
@@ -1665,10 +1672,13 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit, onSwitchProfile: () -
 
         item {
             Section("Speicher & Cache") {
-                val cacheBytesTotal = dirBytes(cacheDir) + dirBytes(logoDir)
-                val dlBytesTotal = dirBytes(dlDir)
-                InfoRow("Cache (EPG + Logos)", mb(cacheBytesTotal))
-                InfoRow("Downloads (Serien)", mb(dlBytesTotal))
+                // P3-28: Groessen kommen jetzt aus dem IO-Effekt oben,
+                // dirBytes laeuft nicht mehr im Composition-Thread.
+                val bytes = storageBytes
+                val cacheBytesTotal = bytes?.first ?: 0L
+                val dlBytesTotal = bytes?.second ?: 0L
+                InfoRow("Cache (EPG + Logos)", if (bytes == null) "…" else mb(cacheBytesTotal))
+                InfoRow("Downloads (Serien)", if (bytes == null) "…" else mb(dlBytesTotal))
                 Text("EPG, Logos und heruntergeladene Serien werden lokal gespeichert.",
                     color = Color(0xFF6B7A99), fontSize = 12.sp)
                 Spacer(Modifier.height(10.dp))
@@ -2021,6 +2031,11 @@ fun QrCode(text: String, size: androidx.compose.ui.unit.Dp = 160.dp, modifier: M
 @Composable
 fun PairingScreen(vm: MainViewModel) {
     val appCtx = androidx.compose.ui.platform.LocalContext.current
+    // Jobs an die Komposition binden: ein freies CoroutineScope ueberlebt den
+    // Screen — bei schnellem Wechsel laufen pairAndLoad/unlockLine weiter und
+    // schreiben in ViewModel-State, obwohl die UI schon weg ist (P3-29).
+    // Dispatchers.IO bleibt, weil pairAndLoad/unlockLine blockierend sind.
+    val jobScope = rememberCoroutineScope()
     val playerId = remember { CredStore.playerId(appCtx) }
     val pairingPw = remember { CredStore.pairingPw(appCtx) }
     var busy by remember { mutableStateOf(false) }
@@ -2137,7 +2152,7 @@ fun PairingScreen(vm: MainViewModel) {
                         val pw = unlockInput
                         if (pw.isEmpty()) { msg = "Bitte Sicherheits-Passwort eingeben."; return@Button }
                         unlockBusy = true
-                        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                        jobScope.launch(Dispatchers.IO) {
                             // PBKDF2 (310k Iterationen) dauert kurz: auf IO-Rechner
                             val ok = vm.unlockLine(pw)
                             android.util.Log.d("SmartysIPTV", "unlockLine Ergebnis: $ok")
@@ -2209,7 +2224,7 @@ fun PairingScreen(vm: MainViewModel) {
                     Button(onClick = {
                         android.util.Log.d("SmartysIPTV", "Pruefen-Button geklickt, pairAndLoad startet")
                         busy = true; msg = "Verbinde mit panel.smartys.tech…"
-                        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                        jobScope.launch(Dispatchers.IO) {
                             val ok = vm.pairAndLoad(playerId, pairingPw)
                             android.util.Log.d("SmartysIPTV", "pairAndLoad Ergebnis: $ok")
                             kotlinx.coroutines.withContext(Dispatchers.Main) {
@@ -2490,6 +2505,10 @@ fun ChannelGrid(
                         }
                     }
         
+                    // "Ist das die erste sichtbare Zeile?" einmal vorrechnen:
+                    // pro Zeile per indexOfFirst durch ~21k Kanaele waren
+                    // 300k+ Vergleiche pro Scroll-Frame (Bug-Report P2-20).
+                    val firstShownId = shown.firstOrNull()?.streamId
                     LazyColumn {
                         items(shown, key = { it.streamId }) { ch ->
                             ChannelRow(
@@ -2503,7 +2522,7 @@ fun ChannelGrid(
                                 vm = vm,
                                 onLongPress = { channelMenuFor = ch },
                                 onMenu = { channelMenuFor = ch },
-                                focusOnAppear = if (shown.indexOfFirst { it.streamId == ch.streamId } == 0) firstRowFocus else null,
+                                focusOnAppear = if (ch.streamId == firstShownId) firstRowFocus else null,
                                 compact = compact,
                                 onFocusChanged = { focused -> if (focused) startPreview(vm.tsUrlFor(ch) ?: "") else stopPreview() }
                             )
@@ -2733,7 +2752,11 @@ fun CategoryItem(
             }
             .combinedClickable(onClick = onClick, onLongClick = onMenu)
     ) {
-        Row {
+        // IntrinsicSize.Min statt unbeschraenkt: fillMaxHeight() des Balkens
+        // war in einer Row ohne Hoehen-Bound wirkungslos — der goldene
+        // Aktiv-Balken blieb vermutlich unsichtbar (Bug-Report P3-27,
+        // auf dem Geraet gegenprüfen).
+        Row(Modifier.height(IntrinsicSize.Min)) {
             // Aktiver Eintrag: goldener Balken links (002-Stil)
             if (selected) Box(
                 Modifier.width(5.dp).fillMaxHeight()
@@ -2856,6 +2879,9 @@ fun ChannelRow(
 fun PlayerScreen(
     vm: MainViewModel,
     player: ExoPlayer?,
+    /** Der volle RobustLivePlayer: Replay laeuft ueber playChannel, damit
+     *  URL-/Watchdog-State konsistent bleiben (Bug-Report P2-15). */
+    live: RobustLivePlayer?,
     channel: LiveStream,
     channels: List<LiveStream>,
     onPlay: (LiveStream) -> Unit,
@@ -3221,12 +3247,22 @@ fun PlayerScreen(
                 channel = channel,
                 vm = vm,
                 onJump = { offsetMinutes ->
-                    val c = vm.creds ?: return@ReplayDialog
+                    // Multi-Line: die EIGENE Line des Kanals baut die
+                    // Timeshift-URL — vm.creds kann die falsche sein (P2-5).
+                    val c = vm.providerAt(channel.providerIndex) ?: return@ReplayDialog
                     val startEpoch = (System.currentTimeMillis() / 1000) - offsetMinutes * 60L
                     val url = c.timeshiftUrl(channel.streamId, startEpoch, channel.archiveHours())
-                    player?.setMediaItem(MediaItem.fromUri(url))
-                    player?.prepare()
-                    player?.play()
+                    // Ueber RobustLivePlayer.playChannel statt direkt am ExoPlayer:
+                    // sonst zeigen currentUrl/Watchdog weiter auf den Live-Stream und
+                    // der naechste Aussetzer reconnectet zurueck ins Live-Programm
+                    // (Bug-Report P2-15). Eigener channelId ohne "vod:"-Praefix, damit
+                    // der Stillstands-Waechter auf der Timeshift-URL aktiv bleibt.
+                    live?.playChannel(url, "timeshift:${channel.streamId}")
+                        ?: run {
+                            player?.setMediaItem(MediaItem.fromUri(url))
+                            player?.prepare()
+                            player?.play()
+                        }
                     showReplay = false
                 },
                 onClose = { showReplay = false }

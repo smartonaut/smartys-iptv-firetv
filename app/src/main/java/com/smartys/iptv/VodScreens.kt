@@ -257,6 +257,7 @@ fun MovieGrid(
                     itemsIndexed(shown, key = { _, m -> m.streamId }) { myIdx, movie ->
                         val isRestore = movie.streamId == focusRestoreId
                         MovieCard(
+                            vm = vm,
                             movie = movie,
                             onClick = { onOpen(movie) },
                             focusRequester = if (isRestore) restoreFocus else null,
@@ -271,6 +272,7 @@ fun MovieGrid(
 
 @Composable
 fun MovieCard(
+    vm: MainViewModel,
     movie: VodStream,
     onClick: () -> Unit,
     focusRequester: FocusRequester? = null,
@@ -281,12 +283,11 @@ fun MovieCard(
        Fokus ~1,2 s auf dem Cover, laeuft ein kleiner STUMMER Ausschnitt des Films
        direkt in der Kachel. Fokus weg oder 20 s um -> Player wird freigegeben. */
     var vorschau by remember(movie) { mutableStateOf(false) }
-    val vorschauCtx = androidx.compose.ui.platform.LocalContext.current
-    val vorschauUrl = remember(movie) {
-        runCatching {
-            Jellyfin.filmUrl(CredStore.load(vorschauCtx), movie.streamId, movie.containerExtension)
-        }.getOrDefault("")
-    }
+    // Creds aus dem ViewModel (RAM) statt CredStore.load pro Karte: der
+    // verschluesselte Prefs-Lesegriff + Keystore-Decodierung pro Komposition
+    // hat beim Scrollen hunderte teure Zugriffe erzeugt (Bug-Report P2-21) —
+    // und die URL nutzt den Provider-Index des Films (Multi-Line, P2-5).
+    val vorschauUrl = remember(movie) { vm.movieUrlFor(movie) }
     LaunchedEffect(focused) {
         if (!focused) { vorschau = false; return@LaunchedEffect }
         kotlinx.coroutines.delay(1200)
@@ -559,7 +560,7 @@ fun SeriesDetail(
     var selectedSeason by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(show.seriesId) {
-        info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.fetchSeriesInfo(show.seriesId) }
+        info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.fetchSeriesInfo(show) }
         loading = false
     }
 
@@ -645,7 +646,6 @@ fun SeriesDetail(
                     // Wiedergabeliste: Episoden der Staffel numerisch sortiert => Auto-Advance
                     val playlist = eps.sortedBy { it.episodeNum?.toIntOrNull() ?: Int.MAX_VALUE }
                     items(playlist) { ep ->
-                        val c = vm.creds
                         val idx = playlist.indexOfFirst { it.id == ep.id }
                         var epFocused by remember { mutableStateOf(false) }
                         val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -661,10 +661,13 @@ fun SeriesDetail(
                         val epTitle = ep.title ?: "Episode ${ep.episodeNum}"
                         val epResume = remember(ep.id) { ResumeStore.position(ctx, "series:${ep.id}") }
                         val epCanResume = epResume > 30_000L
-                        fun buildList(cr: CredStore.Creds, fromStartEpId: String?): List<VodPlayback> =
+                        // Queue-URLs ueber die EIGENE Line der Serie bauen — vm.creds
+                        // (primaer) konnte bei mehreren Providern die falsche Line
+                        // erwischen (Bug-Report P2-5).
+                        fun buildList(fromStartEpId: String?): List<VodPlayback> =
                             playlist.map { e ->
                                 VodPlayback(
-                                    Jellyfin.folgeUrl(cr, e.id, e.containerExtension),
+                                    vm.episodeUrlFor(show, e),
                                     e.title ?: "${show.name} S${activeSeason}E${e.episodeNum}",
                                     key = "series:${e.id}",
                                     fromStart = e.id == fromStartEpId
@@ -682,7 +685,7 @@ fun SeriesDetail(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
-                                    onClick = { c?.let { cr -> onPlaySeries(buildList(cr, null), idx) } },
+                                    onClick = { if (vm.providerAt(show.providerIndex) != null) onPlaySeries(buildList(null), idx) },
                                     color = Color.Transparent,
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.weight(1f).onFocusChanged { epFocused = it.isFocused }
@@ -704,9 +707,9 @@ fun SeriesDetail(
                                 var rsFocus by remember(ep.id) { mutableStateOf(false) }
                                 Surface(
                                     onClick = {
-                                        c?.let { cr ->
+                                        if (vm.providerAt(show.providerIndex) != null) {
                                             ResumeStore.clear(ctx, "series:${ep.id}")
-                                            onPlaySeries(buildList(cr, ep.id), idx)
+                                            onPlaySeries(buildList(ep.id), idx)
                                         }
                                     },
                                     shape = RoundedCornerShape(8.dp),
@@ -726,10 +729,10 @@ fun SeriesDetail(
                                 var dlFocus by remember { mutableStateOf(false) }
                                 Surface(
                                     onClick = {
-                                        c?.let { cr ->
-                                            val url = Jellyfin.folgeUrl(cr, ep.id, ep.containerExtension)
+                                        if (vm.providerAt(show.providerIndex) != null) {
+                                            val url = vm.episodeUrlFor(show, ep)
                                             when (dlState) {
-                                                "idle", "error" -> VodDownloader.start(ctx, dlId, "${show.name} S${activeSeason}E${ep.episodeNum} - ${epTitle}", url, ep.containerExtension ?: "mp4")
+                                                "idle", "error" -> VodDownloader.start(ctx, dlId, "${show.name} S${activeSeason}E${ep.episodeNum} - ${epTitle}", url, ep.containerExtension ?: "mp4", show.providerIndex)
                                                 "running" -> VodDownloader.pause(dlId)
                                                 "paused" -> VodDownloader.resume(ctx, dlId)
                                                 "done" -> { /* bereits heruntergeladen */ }
@@ -942,8 +945,10 @@ fun MovieDetail(
                     primary = true,
                     focusRequester = playFocus,
                     onClick = {
-                        val c = vm.creds ?: return@DetailButton
-                        onPlay(VodPlayback(Jellyfin.filmUrl(c, movie.streamId, movie.containerExtension), movie.name, key = "movie:${movie.streamId}", startPosMs = if (canResume) resumePos else 0L))
+                        // URL ueber den Provider-Index des Films (Multi-Line, Bug-Report P2-5)
+                        val url = vm.movieUrlFor(movie)
+                        if (url.isBlank()) return@DetailButton
+                        onPlay(VodPlayback(url, movie.name, key = "movie:${movie.streamId}", startPosMs = if (canResume) resumePos else 0L))
                     }
                 )
                 if (canResume) {
@@ -951,9 +956,10 @@ fun MovieDetail(
                     DetailButton(
                         text = "↺ Von vorne",
                         onClick = {
-                            val c = vm.creds ?: return@DetailButton
+                            val url = vm.movieUrlFor(movie)
+                            if (url.isBlank()) return@DetailButton
                             ResumeStore.clear(ctx, "movie:${movie.streamId}")
-                            onPlay(VodPlayback(Jellyfin.filmUrl(c, movie.streamId, movie.containerExtension), movie.name, key = "movie:${movie.streamId}", startPosMs = 0L, fromStart = true))
+                            onPlay(VodPlayback(url, movie.name, key = "movie:${movie.streamId}", startPosMs = 0L, fromStart = true))
                         }
                     )
                 }
@@ -994,10 +1000,12 @@ fun MovieDetail(
                     subtitle = if (!hasStorage && dlState == "idle") "Kein Speichermedium vorhanden" else null,
                     enabled = hasStorage || dlState != "idle",
                     onClick = {
-                        val c = vm.creds ?: return@DetailButton
-                        val url = Jellyfin.filmUrl(c, movie.streamId, movie.containerExtension)
+                        // Download-URL vom Provider des Films; persistiert wird sie
+                        // nicht mehr (Credentials!) — Resume baut sie neu (P2-5/P2-14).
+                        val url = vm.movieUrlFor(movie)
+                        if (url.isBlank()) return@DetailButton
                         when (dlState) {
-                            "idle", "error" -> VodDownloader.start(ctx, "movie:${movie.streamId}", movie.name, url, movie.containerExtension ?: "mp4")
+                            "idle", "error" -> VodDownloader.start(ctx, "movie:${movie.streamId}", movie.name, url, movie.containerExtension ?: "mp4", movie.providerIndex)
                             "running" -> VodDownloader.pause("movie:${movie.streamId}")
                             "paused" -> VodDownloader.resume(ctx, "movie:${movie.streamId}")
                             "done" -> { /* bereits heruntergeladen */ }
@@ -1075,7 +1083,8 @@ fun VodCategoryItem(
             }
             .combinedClickable(onClick = onClick, onLongClick = onLongPress)
     ) {
-        Row {
+        // Siehe CategoryItem: Balken-hoehe braucht IntrinsicSize.Min (P3-27).
+        Row(Modifier.height(IntrinsicSize.Min)) {
             if (selected) Box(Modifier.width(5.dp).fillMaxHeight().background(Color(0xFFFFC94D)))
             Text(
                 label.ifBlank { cat.name },
@@ -1633,7 +1642,7 @@ private fun MiniVorschau(url: String, modifier: Modifier = Modifier) {
             setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
             prepare()
             playWhenReady = true
-            android.util.Log.i("SmartysVorschau", "start " + url)
+            android.util.Log.i("SmartysVorschau", "start " + LogMask.url(url))
         }
     }
     androidx.compose.runtime.DisposableEffect(exo) {

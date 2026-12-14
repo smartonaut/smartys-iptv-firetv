@@ -74,6 +74,13 @@ fun PinGate(onUnlocked: () -> Unit) {
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
     val buttons = remember { listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "⌫") }
+    // D-Pad-Fokus initial auf die "1": ohne gesetzten Fokus landen
+    // Fernbedienungs-Klicks beim Sperrbildschirm ins Leere.
+    val einsFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(150)
+        runCatching { einsFocus.requestFocus() }
+    }
 
     fun submit(pin: String) {
         if (ParentalControl.verify(ctx, pin)) {
@@ -133,6 +140,7 @@ fun PinGate(onUnlocked: () -> Unit) {
                             shape = RoundedCornerShape(12.dp),
                             color = Color(0xFF141A2A),
                             modifier = Modifier.size(width = 120.dp, height = 64.dp)
+                                .then(if (key == "1") Modifier.focusRequester(einsFocus) else Modifier)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
@@ -142,6 +150,20 @@ fun PinGate(onUnlocked: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        // "✓" submits unabhängig von der Länge. Der Auto-Submit griff bisher erst
+        // bei exakt 6 Ziffern — wer eine erlaubte 4- oder 5-stellige PIN gesetzt
+        // hatte, kam nie über den Sperrbildschirm (Lockout bis App-Datenlöschung).
+        Surface(
+            onClick = { if (input.isNotEmpty()) submit(input); error = false },
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFF141A2A),
+            modifier = Modifier.size(width = 380.dp, height = 56.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text("✓ Entsperren", color = Color(0xFFFFC94D), fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -157,9 +179,10 @@ fun PinSettings() {
     var mode by remember { mutableStateOf<String?>(null) } // "set" | "change" | "remove"
     var pinInput by remember { mutableStateOf("") }
     var pinConfirm by remember { mutableStateOf("") }
+    var pinOld by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf<String?>(null) }
 
-    fun reset() { mode = null; pinInput = ""; pinConfirm = ""; msg = null }
+    fun reset() { mode = null; pinInput = ""; pinConfirm = ""; pinOld = ""; msg = null }
 
     if (!enabled) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -193,6 +216,17 @@ fun PinSettings() {
         }
     } else if (mode == "set" || mode == "change") {
         Column(Modifier.padding(top = 10.dp)) {
+            if (mode == "change") {
+                // "Ändern" verlangt — wie "Entfernen" — die aktuelle PIN. Sonst kann
+                // jeder, der die Einstellungen erreicht (z. B. entsperrter Fernseher),
+                // die Kindersicherung stumm überschreiben.
+                OutlinedTextField(
+                    value = pinOld, onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pinOld = it },
+                    label = { Text("Aktuelle PIN") }, singleLine = true,
+                    modifier = Modifier.width(280.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             OutlinedTextField(
                 value = pinInput, onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pinInput = it },
                 label = { Text(if (mode == "set") "Neue PIN (4–6 Ziffern)" else "Neue PIN") },
@@ -207,6 +241,7 @@ fun PinSettings() {
             Row {
                 Button(onClick = {
                     when {
+                        mode == "change" && !ParentalControl.verify(ctx, pinOld) -> msg = "Aktuelle PIN ist falsch"
                         pinInput.length < 4 -> msg = "PIN muss mindestens 4 Ziffern haben"
                         pinInput != pinConfirm -> msg = "PINs stimmen nicht überein"
                         else -> { ParentalControl.setPin(ctx, pinInput); enabled = true; reset(); msg = "PIN gesetzt" }

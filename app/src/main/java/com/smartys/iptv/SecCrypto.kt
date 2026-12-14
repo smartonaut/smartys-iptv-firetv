@@ -56,8 +56,10 @@ object SecCrypto {
      * PBKDF2-HMAC-SHA256 nach RFC 2898 ohne SecretKeyFactory (API-25-Fallback).
      * Gegen Python `hashlib.pbkdf2_hmac("sha256", …)` verifiziert: byte-identisch
      * (1000 und 310.000 Iterationen).
+     * internal: CredStore nutzt die Ableitung auch für seinen Software-Key auf
+     * API-<23-Geräten (dort gibt es keinen AndroidKeyStore-AES-GCM).
      */
-    private fun pbkdf2HmacSha256(password: String, salt: ByteArray, iterations: Int, dkLen: Int): ByteArray {
+    internal fun pbkdf2HmacSha256(password: String, salt: ByteArray, iterations: Int, dkLen: Int): ByteArray {
         val mac = javax.crypto.Mac.getInstance("HmacSHA256")
         val pw = password.toByteArray(Charsets.UTF_8)
         val hLen = 32

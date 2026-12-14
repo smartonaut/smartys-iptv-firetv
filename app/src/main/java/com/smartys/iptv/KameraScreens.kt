@@ -242,14 +242,33 @@ fun KameraBildScreen(k: Kameras.Kamera, onBack: () -> Unit) {
     var bild by remember(k.url) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var fehler by remember(k.url) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(k.url) {
+    // Zielgroesse = Bildschirmauflösung (full-bleed); Ressourcen-Zugriff ist billig.
+    val screenPx = runCatching {
+        val dm = kctx.resources.displayMetrics
+        maxOf(dm.widthPixels, dm.heightPixels)
+    }.getOrDefault(1920)
+    LaunchedEffect(k.url, screenPx) {
         while (true) {
             val geladen = withContext(Dispatchers.IO) {
                 runCatching {
                     val c = URI.create(k.url).toURL().openConnection() as HttpURLConnection
                     c.connectTimeout = 4000; c.readTimeout = 8000
                     c.instanceFollowRedirects = true
-                    try { c.inputStream.use { BitmapFactory.decodeStream(it) } } finally { c.disconnect() }
+                    try {
+                        // Downsampling (Bug-Report P3-30): die 1200er-JPEGs wurden
+                        // voll dekodiert — auf 875-MB-Sticks mehrere MB Heap pro
+                        // Bild und GC-Spitzen alle refreshSek. Bytes einmal holen,
+                        // erst Maße lesen, dann mit passendem inSampleSize dekodieren.
+                        val bytes = c.inputStream.use { it.readBytes() }
+                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeStream(java.io.ByteArrayInputStream(bytes), null, opts)
+                        var sample = 1
+                        while (opts.outWidth / (sample * 2) >= screenPx / 2 && opts.outHeight / (sample * 2) >= screenPx / 2 && sample < 8) {
+                            sample *= 2
+                        }
+                        val optsFull = BitmapFactory.Options().apply { inSampleSize = sample }
+                        BitmapFactory.decodeStream(java.io.ByteArrayInputStream(bytes), null, optsFull)
+                    } finally { c.disconnect() }
                 }.getOrNull()
             }
             if (geladen != null) { bild = geladen; fehler = null } else fehler = "Bild nicht erreichbar"
@@ -525,8 +544,14 @@ private fun WandKachel(
             // KEIN Ab- und Neubauen des Players: jeder Neuaufbau belegt erneut einen
             // Hardware-Decoder, und der Cube hat davon nur wenige — das hat vier
             // Kacheln gekostet. Ein Player pro Kachel, fertig.
-            val exo = remember(k.url) {
-                androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build().apply {
+            // Bug-Report P2-7: vorher entstand der Player bereits IMMER sofort im
+            // remember(...) — der gestaffelte `starten`-Delay steuerte nur Text und
+            // Retry, alle Decoder liefen trotzdem parallel los (Kacheln blieben
+            // schwarz). Jetzt wird der Player erst beim Staffelungs-Terreal gebaut.
+            var exo by remember(k.url) { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
+            LaunchedEffect(k.url, starten) {
+                if (!starten || exo != null) return@LaunchedEffect
+                exo = androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build().apply {
                     volume = 0f
                     setMediaItem(androidx.media3.common.MediaItem.fromUri(k.url))
                     prepare()
@@ -535,19 +560,20 @@ private fun WandKachel(
             }
             var bildDa by remember(k.url) { mutableStateOf(false) }
             androidx.compose.runtime.DisposableEffect(exo) {
+                val e = exo ?: return@DisposableEffect onDispose { }
                 val horcher = object : androidx.media3.common.Player.Listener {
                     override fun onRenderedFirstFrame() { bildDa = true }
                 }
-                exo.addListener(horcher)
-                onDispose { exo.removeListener(horcher); exo.release() }
+                e.addListener(horcher)
+                onDispose { e.removeListener(horcher); e.release() }
             }
             // Bleibt eine Kachel leer, wird DERSELBE Player erneut angestossen.
             // Kein release/Neuaufbau — der wuerde erneut einen Hardware-Decoder
             // belegen, und davon hat der Cube nur wenige.
-            LaunchedEffect(k.url, starten) {
-                if (!starten) return@LaunchedEffect
+            LaunchedEffect(k.url, exo) {
+                val e = exo ?: return@LaunchedEffect
                 delay(16_000)
-                if (!bildDa) runCatching { exo.prepare() }
+                if (!bildDa) runCatching { e.prepare() }
             }
             if (!starten) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -557,7 +583,6 @@ private fun WandKachel(
             AndroidView(
                 factory = { c ->
                     androidx.media3.ui.PlayerView(c).apply {
-                        player = exo
                         useController = false
                         // Ohne das zieht die Video-Ansicht den Fokus an sich und der
                         // goldene Rahmen der Kachel erscheint nie.
@@ -566,6 +591,8 @@ private fun WandKachel(
                         descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     }
                 },
+                // player erst setzen, wenn der gestaffelte Start ihn gebaut hat.
+                update = { view -> view.player = exo },
                 modifier = Modifier.fillMaxSize()
             )
         } else {

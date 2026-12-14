@@ -138,6 +138,16 @@ object ProfileStore {
         if (remaining.isEmpty()) return
         writeProfiles(ctx, remaining)
         if (activeId(ctx) == id) setActive(ctx, remaining.first().id)
+        // Scoped-Prefs des gelöschten Profils mit aufräumen — Favoriten, Resume,
+        // Kanal-/Kategorie-Management blieben bisher als Dateien liegen und
+        // häufen sich mit jedem gelöschten Profil (Bug-Report P3-31).
+        // deleteSharedPreferences ist ein Noop, wenn die Datei nie angelegt war.
+        listOf(
+            "smartys_iptv_state__$id",
+            "smartys_iptv_resume__$id",
+            "smartys_channel_mgmt__$id",
+            "smartys_vod_categories__$id"
+        ).forEach { ctx.deleteSharedPreferences(it) }
     }
 
     /** Präfix für profilgebundene Werte in SharedPreferences (z. B. Favoriten, Resume). */

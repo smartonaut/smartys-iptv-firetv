@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Auto-Backup (API <= 30, fullBackupContent): Die Prefs-Datei mit Player-ID,
-     Pairing-Passwort und Provider-Zugängen muss eine App-Neuinstallation
-     überleben (Spiegel je Plattform: Android/TV — siehe PLAYER-IDENTITY.md).
+<!-- Auto-Backup (API <= 30, fullBackupContent): NUR die Player-Identitaet
+     (smartys_iptv_identity.xml: Player-ID, Pairing-PW, Herkunft) wird gesichert.
+     Die Credential-Datei smartys_iptv_creds.xml ist AUSGENOMMEN: ihr
+     Tink-Masterkey liegt im geraetegebundenen Android-Keystore und wandert
+     nicht mit — nach einem Restore auf einem anderen Geraet waeren die Werte
+     unlesbar (Bug-Report P2-11), und Credential-Material haette in der
+     Google-Cloud nichts zu suchen.
+     Player-ID und Pairing-PW sind trotzdem reinstall-stabil: sie werden
+     deterministisch aus ANDROID_ID + Hersteller + Modell abgeleitet
+     (siehe PlayerIdentity.md / PLAYER-IDENTITY.md) — das Backup ist fuer sie
+     nur ein zusaetzlicher Spiegel.
      Hinweis: <include>-Regeln bedeuten, dass NUR die hier gelisteten Dateien
      gesichert werden. -->
 <full-backup-content>
-    <include domain="sharedpref" path="smartys_iptv_creds.xml" />
+    <include domain="sharedpref" path="smartys_iptv_identity.xml" />
 </full-backup-content>

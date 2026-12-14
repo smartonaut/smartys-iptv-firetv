@@ -170,24 +170,31 @@ class RobustLivePlayer(private val ctx: Context) {
     private fun istVerbindungsLimit(error: PlaybackException): Boolean {
         // Die Ursache steht in der Cause-Kette, nicht in der Message des
         // PlaybackException — deshalb die Kette ablaufen statt zu raten.
+        // Bug-Report P3-24: frueher generisches m.contains("509"/"429") —
+        // Stream-IDs mit diesen Ziffern (z. B. "5091") galten als Limit und
+        // loesten unnötige 20-30-s-Wartezeiten aus. Jetzt nur noch echte
+        // HTTP-Status aus dem typed Exception-Feld bzw. dem Standardtext.
         var t: Throwable? = error
         var tiefe = 0
         while (t != null && tiefe < 8) {
-            val m = t.message ?: ""
-            if (m.contains("509") || m.contains("429") ||
-                m.contains("InvalidResponseCode", ignoreCase = true) && (m.contains("509") || m.contains("429"))
-            ) return true
-            // Manche Media3-Versionen liefern den Code nur im Cause-Objekt
-            if (t.javaClass.simpleName.contains("InvalidResponseCode")) {
-                val code = runCatching {
-                    t.javaClass.getMethod("getResponseCode").invoke(t) as? Int
-                }.getOrNull()
-                if (code == 509 || code == 429) return true
-            }
+            if (httpResponseCode(t) == 509 || httpResponseCode(t) == 429) return true
             t = t.cause
             tiefe++
         }
         return false
+    }
+
+    /** HTTP-Status eines Fehlers: typed Feld, Reflexion oder "Response code: NNN". */
+    private fun httpResponseCode(t: Throwable): Int {
+        (t as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
+            ?.responseCode?.let { return it }
+        if (t.javaClass.simpleName.contains("InvalidResponseCode")) {
+            runCatching {
+                (t.javaClass.getMethod("getResponseCode").invoke(t) as? Int)?.let { return it }
+            }
+        }
+        return Regex("Response code:\\s*(\\d{3})").find(t.message ?: "")
+            ?.groupValues?.get(1)?.toIntOrNull() ?: -1
     }
     private var scheduledReconnect = false
     private var pendingSeekMs: Long? = null
@@ -343,17 +350,20 @@ class RobustLivePlayer(private val ctx: Context) {
             if (!istReconnect) stop()
             val item = MediaItem.Builder()
                 .setUri(url)
+                // Max-Offset nur setzen, wenn ein Lookback gewaehlt ist: 0 (statt
+                // C.TIME_UNSET) zwingt den Player an die Live-Kante und erhoeht bei
+                // instabilen Streams das Rebuffering.
                 .setLiveConfiguration(
-                    MediaItem.LiveConfiguration.Builder()
-                        .setMaxOffsetMs(liveLookbackMs.toLong())
-                        .build()
+                    MediaItem.LiveConfiguration.Builder().apply {
+                        if (liveLookbackMs > 0) setMaxOffsetMs(liveLookbackMs.toLong())
+                    }.build()
                 )
                 .build()
             setMediaItem(item)
             prepare()
             play()
         }
-        Log.d("SmartysIPTV", "Stream ${if (istReconnect) "neu verbunden" else "gestartet"}: $url")
+        Log.d("SmartysIPTV", "Stream ${if (istReconnect) "neu verbunden" else "gestartet"}: ${LogMask.url(url)}")
         wdStart()
     }
 

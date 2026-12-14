@@ -1,14 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Auto-Backup (API 31+, dataExtractionRules): Die Prefs-Datei mit Player-ID,
-     Pairing-Passwort und Provider-Zugängen muss gesichert UND wiederhergestellt
-     werden (Spiegel je Plattform: Android/TV — siehe PLAYER-IDENTITY.md).
-     cloud-backup = Google-Backup, überlebt die Neuinstallation der App;
-     device-transfer = Umzug auf ein anderes Gerät. -->
+<!-- Auto-Backup (API 31+, dataExtractionRules): NUR die Player-Identitaet
+     (smartys_iptv_identity.xml) wird gesichert — aus denselben Gruenden wie in
+     backup_rules.xml (Bug-Report P2-11): smartys_iptv_creds.xml ist mit einem
+     geraetegebundenen Keystore-Schluessel verschluesselt, ihr Restore auf
+     einem anderen Geraet liefert nur unlesbaren Ciphertext, und Line-
+     Zugangsdaten hoeren nicht in die Cloud. ID und Pairing-PW ueberleben eine
+     Neuinstallation ohnehin deterministisch (ANDROID_ID-Ableitung).
+     cloud-backup = Google-Backup, ueberlebt die Neuinstallation der App;
+     device-transfer = Umzug auf ein anderes Geraet.
+     Hinweis: ohne <include>-Eintrag wird nichts gesichert; mit ihm NUR die
+     gelisteten Dateien. -->
 <data-extraction-rules>
     <cloud-backup>
-        <include domain="sharedpref" path="smartys_iptv_creds.xml" />
+        <include domain="sharedpref" path="smartys_iptv_identity.xml" />
     </cloud-backup>
     <device-transfer>
-        <include domain="sharedpref" path="smartys_iptv_creds.xml" />
+        <include domain="sharedpref" path="smartys_iptv_identity.xml" />
     </device-transfer>
 </data-extraction-rules>

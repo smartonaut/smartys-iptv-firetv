@@ -86,6 +86,9 @@ data class VodStream(
     @SerializedName("tmdb") val tmdb: String? = null
 ) {
     var categoryName: String = ""
+    /** Index des Providers, von dem dieser Film stammt (transient, nicht
+     *  serialisiert) — URL-Bauer nutzen seine Line (Multi-Line, Bug-Report P2-5). */
+    var providerIndex: Int = 0
     fun poster(): String? = streamIcon ?: directSource
     /** true, wenn ein YouTube-Trailer (Video-ID) hinterlegt ist. */
     fun hasTrailer(): Boolean = !trailer.isNullOrBlank()
@@ -108,6 +111,9 @@ data class SeriesStream(
     @SerializedName("episode_run_time") val episodeRunTime: String?
 ) {
     var categoryName: String = ""
+    /** Index des Providers, von dem diese Serie stammt (transient, nicht
+     *  serialisiert) — URL-Bauer nutzen seine Line (Multi-Line, Bug-Report P2-5). */
+    var providerIndex: Int = 0
 }
 
 data class VodInfo(
@@ -135,6 +141,45 @@ data class SeriesInfo(
     @SerializedName("info") val info: Map<String, Any?>?,
     @SerializedName("episodes") val episodes: Map<String, List<SeriesEpisode>>?
 )
+
+/**
+ * Validierung nach dem Gson-Parse (Bug-Report P2-13).
+ *
+ * Gson umgeht Kotlin-Nullchecks (Instanziierung per Unsafe): liefert ein
+ * Xtream-Panel `null` für ein deklariert nicht-nullbares Feld (name,
+ * stream_id, category_id …), steht dort trotzdem null — die NPE kommt erst
+ * viel später in Filter, Sortierung oder UI und ist schwer zuzuordnen.
+ * Datensätze ohne Pflichtfelder werden hier gefiltert, nicht crash-end
+ * übernommen. (Die SENSELESS_COMPARISON-Warnungen sind gewollt: der Typ sagt
+ * "nie null", das Panel beweist das Gegenteil.)
+ */
+object XtreamSanitize {
+
+    @Suppress("SENSELESS_COMPARISON")
+    fun categories(list: List<Category>): List<Category> =
+        list.filter { it.id != null && it.name != null }
+
+    @Suppress("SENSELESS_COMPARISON")
+    fun live(list: List<LiveStream>): List<LiveStream> =
+        list.filter { it.streamId != null && it.name != null && it.categoryId != null }
+
+    @Suppress("SENSELESS_COMPARISON")
+    fun vod(list: List<VodStream>): List<VodStream> =
+        list.filter { it.streamId != null && it.name != null && it.categoryId != null }
+
+    @Suppress("SENSELESS_COMPARISON")
+    fun series(list: List<SeriesStream>): List<SeriesStream> =
+        list.filter { it.seriesId != null && it.name != null && it.categoryId != null }
+
+    /** Folgen ohne id sind nicht abspielbar — aus Staffeln und Folgen-Map werfen. */
+    @Suppress("SENSELESS_COMPARISON")
+    fun episodes(info: SeriesInfo?): SeriesInfo? = info?.let { i ->
+        i.copy(
+            seasons = i.seasons?.map { s -> s.copy(episodes = s.episodes?.filter { it.id != null }) },
+            episodes = i.episodes?.mapValues { (_, v) -> v.filter { it.id != null } }
+        )
+    }
+}
 
 // ---------- API ----------
 

@@ -25,24 +25,32 @@ android {
     flavorDimensions += "target"
 // Firmenserver-Adresse kommt aus firma.properties (NICHT versioniert).
 // Oeffentliche Builds haben damit keine Adresse, lokale Builds schon.
-val firmaServer: String = (rootProject.file("firma.properties")
-    .takeIf { it.exists() }
-    ?.readLines()
-    ?.firstOrNull { it.trim().startsWith("firma_server=") }
+val firmaProps = rootProject.file("firma.properties")
+    .takeIf { it.exists() }?.readLines() ?: emptyList()
+val firmaServer: String = firmaProps
+    .firstOrNull { it.trim().startsWith("firma_server=") }
     ?.substringAfter("=")
-    ?.trim()) ?: ""
+    ?.trim() ?: ""
+// Interne LAN-/VLAN-Praefixe der LAN-Suche (Bug-Report P2-17): ebenfalls NUR
+// lokal via firma.properties (z. B. "cam_netze=10.10.23.,10.10.25."), damit
+// keine interne Netz-Topologie im oeffentlichen Quelltext steht.
+val camNetze: String = firmaProps
+    .firstOrNull { it.trim().startsWith("cam_netze=") }
+    ?.substringAfter("=")
+    ?.trim() ?: ""
 
     productFlavors {
         // FireTV / Android TV: unverändert wie bisher (v0.8.6, EncryptedSharedPreferences).
         create("tv") {
             dimension = "target"
             applicationId = "com.smartys.iptv"
-            versionCode = 75
-            versionName = "0.8.56"
+            versionCode = 76
+            versionName = "0.8.57"
             buildConfigField("boolean", "USE_KEYSTORE_STORE", "false")
             buildConfigField("boolean", "USE_PBKDF2_FALLBACK", "true")
             buildConfigField("boolean", "LITE_DEVICE", "false")
             buildConfigField("String", "FIRMA_SERVER", "\"$firmaServer\"")
+            buildConfigField("String", "CAM_NETZE", "\"$camNetze\"")
             manifestPlaceholders["appName"] = "Smarty Player"
         }
         // Handy (Android 16): eigene App-ID, Keystore-Speicher (Crash-Fix).
@@ -55,6 +63,7 @@ val firmaServer: String = (rootProject.file("firma.properties")
             buildConfigField("boolean", "USE_KEYSTORE_STORE", "true")
             buildConfigField("boolean", "USE_PBKDF2_FALLBACK", "false")
             buildConfigField("boolean", "LITE_DEVICE", "false")
+            buildConfigField("String", "CAM_NETZE", "\"$camNetze\"")
             manifestPlaceholders["appName"] = "Smarty Player Handy"
         }
         // LITE: fuer alte Fire-TV-Sticks (1./2. Gen, Android 5.x, 875 MB RAM,
@@ -69,6 +78,7 @@ val firmaServer: String = (rootProject.file("firma.properties")
             buildConfigField("boolean", "USE_KEYSTORE_STORE", "false")
             buildConfigField("boolean", "USE_PBKDF2_FALLBACK", "true")
             buildConfigField("boolean", "LITE_DEVICE", "true")
+            buildConfigField("String", "CAM_NETZE", "\"$camNetze\"")
             manifestPlaceholders["appName"] = "Smarty Player Lite"
         }
     }
@@ -88,7 +98,14 @@ val firmaServer: String = (rootProject.file("firma.properties")
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Bug-Report P2-16: vorher unkompiliert ausgeliefert — APK unnötig
+            // groß (Compose+Media3+Retrofit ungeschrumpft) und die Credential-
+            // bzw. Panel-Logik trivial dekompilierbar. Regeln: proguard-rules.pro.
+            // HINWEIS: vor dem nächsten Release auf einem echten Stick prüfen
+            // (Build war in dieser Überarbeitungs-Runde nicht erlaubt).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -118,7 +135,6 @@ dependencies {
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha07")
-    implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 

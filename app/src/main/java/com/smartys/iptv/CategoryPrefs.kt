@@ -29,9 +29,18 @@ object CategoryPrefs {
         val hidden = p.getStringSet(K_HIDDEN.format(scope), emptySet()) ?: emptySet()
         val visible = cats.filter { it.id !in hidden }
         if (order.isEmpty()) return visible
-        // Manuelle Order vorne (nur sichtbare), danach der Rest original:
-        val inOrder = order.mapNotNull { id -> visible.firstOrNull { it.id == id } }
-        val rest = visible.filter { it.id !in order }
+        // Manuelle Order vorne (nur sichtbare), danach der Rest original.
+        // Map statt firstOrNull-Pro-Suche: gleiches O(n²)-Muster wie in
+        // ChannelPrefs.apply (dort kritisch) — hier klein, aber korrekt.
+        val byId = HashMap<String, Category>(visible.size * 2)
+        for (c in visible) if (!byId.containsKey(c.id)) byId[c.id] = c
+        val used = HashSet<String>(order.size * 2)
+        val inOrder = ArrayList<Category>(order.size)
+        for (id in order) {
+            val c = byId[id]
+            if (c != null && used.add(id)) inOrder += c
+        }
+        val rest = visible.filter { it.id !in used }
         return inOrder + rest
     }
 
@@ -60,20 +69,39 @@ object CategoryPrefs {
      */
     fun moveBlock(scope: String, catIds: List<String>, cats: List<Category>, up: Boolean) {
         if (catIds.isEmpty()) return
-        val list = currentOrder(scope, cats).toMutableList()
+        val list = currentOrder(scope, cats)
+        val selSet = catIds.toSet()
+        val firstIdx = list.indexOfFirst { it in selSet }
+        if (firstIdx < 0) return
+        if (firstIdx == list.indexOfLast { it in selSet }) {
+            // Einzelne Kategorie => klassischen Pfad nehmen
+            if (up) moveUp(scope, catIds.first(), cats) else moveDown(scope, catIds.first(), cats)
+            return
+        }
+        val moved = moveBlockIn(list, catIds, up) ?: return   // Block am Rand: nichts zu verschieben
+        saveOrder(scope, moved)
+    }
+
+    /**
+     * Reine Block-Logik (ohne Context, unit-testbar): Block einen Platz rauf/runter.
+     * null, wenn nichts zu verschieben ist.
+     *
+     * Wichtig (Bug-Report P2): Nach removeAt(Nachbar) rutschen alle folgenden
+     * Indizes um eins — bei "hoch" muss der Nachbar bei lastIdx eingefügt
+     * werden, NICHT bei lastIdx+1. Sonst landet er hinter dem gesamten Rest
+     * ([A,B,C,D], Block {B,C} hoch ergab [B,C,D,A] statt [B,C,A,D]).
+     */
+    internal fun moveBlockIn(list: List<String>, catIds: List<String>, up: Boolean): List<String>? {
         val selSet = catIds.toSet()
         val firstIdx = list.indexOfFirst { it in selSet }
         val lastIdx = list.indexOfLast { it in selSet }
-        if (firstIdx < 0 || firstIdx == lastIdx) {
-            // Einzelne Kategorie => klassischen Pfad nehmen
-            if (firstIdx >= 0) { if (up) moveUp(scope, catIds.first(), cats) else moveDown(scope, catIds.first(), cats) }
-            return
-        }
+        if (firstIdx < 0 || firstIdx == lastIdx) return null
         val neighbor = if (up) firstIdx - 1 else lastIdx + 1
-        if (neighbor < 0 || neighbor >= list.size) return
-        val item = list.removeAt(neighbor)
-        list.add(if (up) lastIdx + 1 else firstIdx, item)
-        saveOrder(scope, list)
+        if (neighbor < 0 || neighbor >= list.size) return null
+        val out = list.toMutableList()
+        val item = out.removeAt(neighbor)
+        out.add(if (up) lastIdx else firstIdx, item)
+        return out
     }
 
     fun hide(scope: String, catId: String) {

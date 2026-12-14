@@ -91,7 +91,9 @@ object Jellyfin {
     }.getOrNull()
 
     private val clientHeader =
-        "MediaBrowser Client=\"SmartysPlayer\", Device=\"Android\", DeviceId=\"android-tv\", Version=\"0.8.44\""
+        // Version aus BuildConfig statt fest verdrahtet — der alte String
+        // "0.8.44" war schon drei Releases veraltet (Bug-Report P3-22).
+        "MediaBrowser Client=\"SmartysPlayer\", Device=\"Android\", DeviceId=\"android-tv\", Version=\"${BuildConfig.VERSION_NAME}\""
 
     private fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 

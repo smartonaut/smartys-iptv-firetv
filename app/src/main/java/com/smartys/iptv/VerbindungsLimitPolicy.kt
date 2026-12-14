@@ -14,9 +14,11 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
  * bereits gepuffertes Video weg und verband neu — sichtbar als Schwarzbild,
  * obwohl das Material im Speicher lag.
  *
- * Diese Policy klopft bei einem Limit erst nach 15-30 s wieder an. In dieser
- * Zeit spielt der Player den vorhandenen Puffer leer. Meistens ist der Slot
- * dann wieder frei und es gibt weder Aussetzer noch Neustart.
+ * Diese Policy klopft bei einem Limit nach 2 s wieder an — Messung auf dem
+ * Stick: bei 1-2 s Pause war der Aussetzer kaum sichtbar, lange Wartezeiten
+ * (10-30 s) machten aus einem kurzen Lag ein 20-40-Sekunden-Standbild, weil
+ * der Puffer in dieser Zeit leerlief und komplett neu gefüllt werden musste.
+ * (Bug-Report P3-22: alter Kommentar widersprach dem Code.)
  *
  * Nicht-Limit-Fehler (kurze WLAN-Aussetzer, Timeouts) werden wie ueblich nach
  * kurzer Zeit wiederholt — dort ist schnelles Nachfassen richtig.

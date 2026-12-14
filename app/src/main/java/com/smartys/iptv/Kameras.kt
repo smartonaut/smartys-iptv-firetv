@@ -93,9 +93,13 @@ object Kameras {
         val p = LinkedHashSet<String>()
         val bekannt = (server() ?: "").removePrefix("http://").removePrefix("https://")
         if (bekannt.split(".").size == 4) p += bekannt.split(".").take(3).joinToString(".") + "."
+        // Nur gaengige Heimnetz-Bereiche stehen fest im Code. Interne (Buero-)
+        // Netze wurden per Bug-Report P2-17 aus dem oeffentlichen Repo entfernt:
+        // sie kommen jetzt aus firma.properties (CAM_NETZE, NICHT versioniert,
+        // analog FIRMA_SERVER) — oeffentliche Builds suchen nur die Standardnetze.
         listOf("192.168.1.", "192.168.0.", "192.168.4.", "10.0.0.").forEach { p += it }
-        // Buero-VLANs nur, wenn die Firmen-Kameras eingeschaltet sind.
-        if (KameraPrefs.firmen(null)) listOf("10.10.23.", "10.10.25.").forEach { p += it }   // Bueronetze nur per Suche, ohne feste Server-Adresse
+        BuildConfig.CAM_NETZE.split(",").map { it.trim() }
+            .filter { it.isNotEmpty() }.forEach { p += it }
         return p.toList()
     }
 
@@ -103,14 +107,17 @@ object Kameras {
     suspend fun imLanSuchen(): List<Kamera> = withContext(Dispatchers.IO) {
         val hosts = prefixe().flatMap { pr -> (1..254).map { "$pr$it" } }
         for (block in hosts.chunked(48)) {
-            var treffer: List<Kamera> = emptyList()
+            var treffer: Pair<String, List<Kamera>>? = null
             coroutineScope {
-                val versuche = block.map { host -> async { vomServer("http://$host") } }
-                versuche.awaitAll().firstOrNull { it.isNotEmpty() }?.let { treffer = it }
+                val versuche = block.map { host -> async { host to vomServer("http://$host") } }
+                versuche.awaitAll().firstOrNull { it.second.isNotEmpty() }?.let { treffer = it }
             }
-            if (treffer.isNotEmpty()) {
-                serverMerken("http://" + block.first().substringBeforeLast("."))
-                return@withContext treffer
+            treffer?.let { (host, liste) ->
+                // Bug-Report P2-8: gemerkt wurde bisher das erste Host-Oktett des
+                // Blocks ("http://192.168.1" ohne letztes Oktett) — eine ungültige
+                // Adresse, und oft nicht der Host, der tatsächlich geantwortet hat.
+                serverMerken("http://$host")
+                return@withContext liste
             }
         }
         emptyList()

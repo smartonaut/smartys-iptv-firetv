@@ -2,21 +2,41 @@ package com.smartys.iptv
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
+import android.util.Base64
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Speichert die Xtream-Zugangsdaten verschlüsselt auf dem Gerät.
  * NICHT im Klartext, NICHT hardcodiert.
  *
- * Zwei Speicher-Pfade, gesteuert über BuildConfig.USE_KEYSTORE_STORE:
- *  - tv-Flavor (FireTV): EncryptedSharedPreferences (unverändert, wie v0.8.6).
+ * Drei Speicher-Pfade, gesteuert über BuildConfig.USE_KEYSTORE_STORE + API-Level:
+ *  - tv-Flavor (FireTV, API >= 23): EncryptedSharedPreferences (unverändert, wie v0.8.6).
  *  - phone-Flavor (Handy, Android 16): direkter Android-Keystore
  *    (SecureStore) — EncryptedSharedPreferences crasht auf Android 15/16.
+ *  - lite/tv auf API < 23 (Fire OS 5, Stick 1./2. Gen): normale Prefs +
+ *    software-seitige AES-GCM-Verschlüsselung mit aus dem Geräte-Seed
+ *    abgeleitetem Schlüssel. MasterKey/AndroidKeyStore-AES-GCM existiert erst
+ *    ab API 23 — der bisherige Aufruf von EncryptedSharedPreferences.create
+ *    crashte beim ersten Zugriff (Bug-Report P1-3).
+ *
+ * Player-ID und Pairing-Passwort liegen bewusst in einer EIGENEN, unverschlüsselten
+ * Datei (smartys_iptv_identity): beide sind nicht sensitiv (öffentliche Kennung bzw.
+ * deterministisch aus ANDROID_ID abgeleitet) und sind damit auto-backup-fähig, ohne
+ * dass Line-Zugangsdaten in die Google-Cloud wandern (Bug-Report P2-11).
+ *
+ * Fail-closed (Bug-Report P2-12): schlägt die Verschlüsselung fehl, wird NICHTS
+ * gespeichert; schlägt die Entschlüsselung fehl, kommt null zurück (saubere
+ * Neuanlage) — nie ein Ciphertext als „Wert“.
  */
 object CredStore {
 
     private const val PREFS = "smartys_iptv_creds"
+    private const val ID_PREFS = "smartys_iptv_identity"
     private const val K_URL = "provider_url"
     private const val K_USER = "username"
     private const val K_PASS = "password"
@@ -27,32 +47,143 @@ object CredStore {
     private const val K_PLAYER_ID_SOURCE = "player_id_source"
 
     private val useKeystore = BuildConfig.USE_KEYSTORE_STORE
+    /** EncryptedSharedPreferences braucht API 23 (MasterKey via AndroidKeyStore). */
+    private val useEncryptedPrefs = !useKeystore && Build.VERSION.SDK_INT >= 23
+    /** API < 23 im tv/lite-Pfad: Software-Verschlüsselung statt Keystore. */
+    private val useSwStore = !useKeystore && !useEncryptedPrefs
 
     private fun prefs(ctx: Context): SharedPreferences =
-        if (useKeystore) {
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (useEncryptedPrefs) {
+            runCatching {
+                EncryptedSharedPreferences.create(
+                    ctx,
+                    PREFS,
+                    MasterKey.Builder(ctx)
+                        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                        .build(),
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                )
+            }.getOrElse {
+                // z. B. Restore aus dem Google-Backup mit fremdem Masterkey:
+                // die Datei ist unlesbar. Werte verwerfen statt crashen — die
+                // App geht damit sauber in Login/Pairing (Bug-Report P2-11).
+                android.util.Log.e("SmartysIPTV",
+                    "EncryptedSharedPreferences nicht lesbar — lokaler Neuanfang", it)
+                val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                p.edit().clear().commit()
+                p
+            }
         } else {
-            EncryptedSharedPreferences.create(
-                ctx,
-                PREFS,
-                MasterKey.Builder(ctx)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                    .build(),
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+            // phone: normale Prefs + SecureStore-Wertverschlüsselung;
+            // lite/tv auf API < 23: normale Prefs + SW-Schlüssel (swEncrypt).
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         }
 
-    /** Schreibt einen Wert verschlüsselt (phone) bzw. via EncryptedPrefs (tv). */
-    private fun putSecure(p: SharedPreferences, key: String, value: String) {
-        val stored = if (useKeystore) (SecureStore.encrypt(value) ?: value) else value
-        p.edit().putString(key, stored).commit()
+    // ---------- API < 23 Software-Fallback ----------
+
+    private const val SW_PREFIX = "enc1:"
+    private const val SW_ITERATIONS = 10_000
+    private val SW_SALT = "smartys-iptv-sw-store-v1".toByteArray(Charsets.UTF_8)
+
+    /** Schlüssel aus dem Geräte-Seed (ANDROID_ID + Hersteller + Modell). Kein
+     *  Keystore-Härtung, aber kein Klartext — auf API-22-Geräten die beste
+     *  verfügbare Stufe (der eigentliche Pairing-Schutz sitzt im Panel). */
+    private fun swKey(ctx: Context): ByteArray? {
+        val seed = PlayerIdentity.deviceSeed(ctx)
+        if (seed.isEmpty()) return null
+        return runCatching {
+            SecCrypto.pbkdf2HmacSha256(seed, SW_SALT, SW_ITERATIONS, 32)
+        }.getOrNull()
     }
 
-    /** Liest einen Wert entschlüsselt zurück. null wenn nicht vorhanden. */
-    private fun getSecure(p: SharedPreferences, key: String): String? {
+    /** Verschlüsselt zu "enc1:" + base64(iv || ciphertext). null bei Fehler. */
+    private fun swEncrypt(ctx: Context, value: String): String? = runCatching {
+        val key = swKey(ctx) ?: return@runCatching null
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"))
+        val iv = cipher.iv
+        SW_PREFIX + Base64.encodeToString(iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+    }.getOrNull()
+
+    private fun swDecrypt(ctx: Context, tokenB64: String): String? = runCatching {
+        val key = swKey(ctx) ?: return@runCatching null
+        val raw = Base64.decode(tokenB64, Base64.NO_WRAP)
+        if (raw.size <= 12) return@runCatching null
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, raw, 0, 12))
+        String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+    }.getOrNull()
+
+    // ---------- Sichere Wert-Zugriffe (fail-closed) ----------
+
+    /**
+     * Schreibt einen Wert verschlüsselt. Fail-closed: bei Verschlüsselungs-
+     * FEHLER wird nichts gespeichert (früher: Klartext-Fallback!) und false
+     * zurückgegeben. Der Aufrufer loggt; ein erzwungener Klartext wäre der
+     * größere Schaden (Logcat/adb liest Prefs mit).
+     */
+    private fun putSecure(ctx: Context, p: SharedPreferences, key: String, value: String): Boolean {
+        val stored = when {
+            useKeystore -> SecureStore.encrypt(value)
+            useSwStore -> swEncrypt(ctx, value)
+            else -> value    // EncryptedSharedPreferences verschlüsselt selbst
+        }
+        if (stored == null) {
+            android.util.Log.e("SmartysIPTV", "CredStore: '$key' nicht verschlüsselbar — Wert nicht gespeichert")
+            return false
+        }
+        return p.edit().putString(key, stored).commit()
+    }
+
+    /**
+     * Liest einen Wert entschlüsselt zurück. null wenn nicht vorhanden ODER
+     * Entschlüsselung fehlschlägt (fail-closed: nie Ciphertext als „Wert“
+     * weiterreichen — das erzeugte früher korrupte Player-IDs). null löst bei
+     * ID/Pairing die deterministische Neuanlage, bei Lines den regulären
+     * Login-Flow aus.
+     */
+    private fun getSecure(ctx: Context, p: SharedPreferences, key: String): String? {
         val stored = p.getString(key, null) ?: return null
-        return if (useKeystore) (SecureStore.decrypt(stored) ?: stored) else stored
+        return when {
+            useKeystore -> SecureStore.decrypt(stored).also {
+                if (it == null) android.util.Log.e("SmartysIPTV",
+                    "CredStore: '$key' nicht entschlüsselbar — Wert wird verworfen")
+            }
+            useSwStore -> {
+                if (!stored.startsWith(SW_PREFIX)) {
+                    android.util.Log.e("SmartysIPTV",
+                        "CredStore: '$key' hat unbekanntes Format — Wert wird verworfen")
+                    null
+                } else swDecrypt(ctx, stored.removePrefix(SW_PREFIX))
+            }
+            else -> stored   // Entschlüsselung passiert transparent in den Prefs
+        }
+    }
+
+    // ---------- Player-Identität (eigene, backup-fähige Datei) ----------
+
+    private fun idPrefs(ctx: Context): SharedPreferences =
+        ctx.getSharedPreferences(ID_PREFS, Context.MODE_PRIVATE)
+
+    /**
+     * Liest einen Identitäts-Wert; wandert ihn beim ersten Zugriff einmal aus
+     * der (alten) verschlüsselten Cred-Datei hierher. Die ID bleibt dabei
+     * UNANTASTBAR. runCatching: nach einem Cloud-Restore mit fremdem Masterkey
+     * kann das Entschlüsseln werfen — dann wird der Wert verworfen und sauber
+     * neu abgeleitet (deterministisch, also auf demselben Gerät identisch).
+     */
+    private fun identityOrMigrate(ctx: Context, key: String): String? {
+        val idp = idPrefs(ctx)
+        idp.getString(key, null)?.takeIf { it.isNotBlank() }?.let { return it }
+        val old = runCatching { getSecure(ctx, prefs(ctx), key) }.getOrNull() ?: return null
+        val edit = idp.edit().putString(key, old)
+        if (key == K_PLAYER_ID && !idp.contains(K_PLAYER_ID_SOURCE)) {
+            runCatching { getSecure(ctx, prefs(ctx), K_PLAYER_ID_SOURCE) }.getOrNull()
+                ?.let { edit.putString(K_PLAYER_ID_SOURCE, it) }
+        }
+        edit.commit()
+        return old
     }
 
     /**
@@ -79,9 +210,9 @@ object CredStore {
      */
     @Synchronized
     fun playerId(ctx: Context): String {
-        val p = prefs(ctx)
-        // Stufe 1: gespeicherte ID unantastbar, nur lesen.
-        getSecure(p, K_PLAYER_ID)?.let { return it }
+        // Stufe 1: gespeicherte ID unantastbar, nur lesen (inkl. Migration
+        // aus der alten verschlüsselten Datei).
+        identityOrMigrate(ctx, K_PLAYER_ID)?.let { return it }
         // Stufe 2/3: deterministisch ableiten oder — ohne lesbare Merkmale — würfeln.
         val seed = PlayerIdentity.deviceSeed(ctx)
         val id: String
@@ -99,8 +230,10 @@ object CredStore {
         // commit() statt apply(): synchrone Disk-Speicherung. Die Player-ID ist
         // PAIRING-KRITISCH — ein verlorener async-Write wuerde beim naechsten
         // Start eine NEUE ID generieren und die Web-Registrierung entkoppeln.
-        putSecure(p, K_PLAYER_ID, id)
-        putSecure(p, K_PLAYER_ID_SOURCE, source)
+        idPrefs(ctx).edit()
+            .putString(K_PLAYER_ID, id)
+            .putString(K_PLAYER_ID_SOURCE, source)
+            .commit()
         return id
     }
 
@@ -111,8 +244,7 @@ object CredStore {
      */
     @Synchronized
     fun pairingPw(ctx: Context): String {
-        val p = prefs(ctx)
-        getSecure(p, K_PAIRING_PW)?.let { return it }
+        identityOrMigrate(ctx, K_PAIRING_PW)?.let { return it }
         // Deterministisch aus demselben Geraete-Seed wie die Player-ID.
         // Vorher wurde hier gewuerfelt und nur lokal gespeichert: nach einer
         // Neuinstallation kam ein NEUES Passwort heraus, das Panel kannte nur
@@ -134,7 +266,7 @@ object CredStore {
         }
         // commit() wie bei der Player-ID: Pairing-Passwort darf niemals durch
         // einen verlorenen async-Write "neu generiert" werden.
-        putSecure(p, K_PAIRING_PW, pw)
+        idPrefs(ctx).edit().putString(K_PAIRING_PW, pw).commit()
         return pw
     }
 
@@ -149,14 +281,14 @@ object CredStore {
             arr.put(org.json.JSONObject().put("url", c.url).put("user", c.user)
                 .put("pass", c.pass).put("epg", c.epgUrl))
         }
-        putSecure(prefs(ctx), K_PROVIDERS, arr.toString())
+        val p = prefs(ctx)
+        putSecure(ctx, p, K_PROVIDERS, arr.toString())
         // Legacy-Einzelfelder weiterhin pflegen (primary = erster) für Rückwärtskompatibilität
         val first = providers.firstOrNull()
         if (first != null) {
-            val p = prefs(ctx)
-            putSecure(p, K_URL, first.url.trim().trimEnd('/'))
-            putSecure(p, K_USER, first.user.trim())
-            putSecure(p, K_PASS, first.pass)
+            putSecure(ctx, p, K_URL, first.url.trim().trimEnd('/'))
+            putSecure(ctx, p, K_USER, first.user.trim())
+            putSecure(ctx, p, K_PASS, first.pass)
         }
     }
 
@@ -188,16 +320,16 @@ object CredStore {
 
     fun load(ctx: Context): Creds? {
         val p = prefs(ctx)
-        val url = getSecure(p, K_URL) ?: return null
-        val user = getSecure(p, K_USER) ?: return null
-        val pass = getSecure(p, K_PASS) ?: return null
+        val url = getSecure(ctx, p, K_URL) ?: return null
+        val user = getSecure(ctx, p, K_USER) ?: return null
+        val pass = getSecure(ctx, p, K_PASS) ?: return null
         return Creds(url, user, pass)
     }
 
     /** Lädt ALLE gespeicherten Provider (JSON); Fallback auf Legacy-Einzelfeld. */
     fun loadAll(ctx: Context): List<Creds> {
         val p = prefs(ctx)
-        val json = getSecure(p, K_PROVIDERS)
+        val json = runCatching { getSecure(ctx, p, K_PROVIDERS) }.getOrNull()
         if (json != null) {
             return runCatching {
                 val arr = org.json.JSONArray(json)
@@ -209,10 +341,14 @@ object CredStore {
             }.getOrDefault(emptyList())
         }
         // Fallback: alter Einzel-Provider
-        return load(ctx)?.let { listOf(it) } ?: emptyList()
+        return runCatching { load(ctx) }.getOrNull()?.let { listOf(it) } ?: emptyList()
     }
 
-    fun clear(ctx: Context) = prefs(ctx).edit().clear().commit()
+    fun clear(ctx: Context): Boolean {
+        val a = prefs(ctx).edit().clear().commit()
+        val b = idPrefs(ctx).edit().clear().commit()
+        return a && b
+    }
 
     // ---------- Line-Labels (eigene Namen, keine Secrets -> Klartext-Prefs) ----------
     // Der User will Lines umbenennen ("Alex", "Wohnzimmer") statt die nackten

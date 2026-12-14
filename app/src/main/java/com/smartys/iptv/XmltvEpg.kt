@@ -224,7 +224,7 @@ object XmltvEpg {
         if (veraltet) {
             val tmp = File(ctx.filesDir, "$datei.part")
             try {
-                Log.d("SmartysIPTV", "EPG Download: $datei <- $url")
+                Log.d("SmartysIPTV", "EPG Download: $datei <- ${LogMask.url(url)}")
                 download(url, tmp)
                 if (tmp.length() == 0L) throw java.io.IOException("leere Antwort")
                 val parsed = parse(tmp, fenster)
@@ -377,28 +377,54 @@ object XmltvEpg {
         return Parsed(byId, channelNames)
     }
 
-    /** "20260925090500 +0200" -> epoch millis (UTC) */
+    /**
+     * "20260925090500 +0200" -> epoch millis (UTC).
+     *
+     * Bug-Report P2-19: numerische Umrechnung statt SimpleDateFormat pro
+     * Sendung — beim Panel-Backup (~100k Programme) bedeutete ein neues
+     * SDF-Objekt + TimeZone-Lookup je Zeile spuerbare Parse-Zeit und GC-Druck
+     * auf dem Stick. Wie in webOS/xmltv-worker.js wird direkt gerechnet;
+     * daysFromCivil ist der gangbare Algorithmus (Gregorianik, inkl. Schaltjahre).
+     */
     private fun parseXmltvTime(s: String?): Long = try {
         if (s == null) 0L
         else {
             val core = s.substringBefore(" ").take(14)
-            // Offset "+0200" / "-0300": HHMM -> Sekunden
-            val tzSecs: Int = when {
-                "+" in s -> s.substringAfterLast("+").let { o ->
-                    (o.take(2).toIntOrNull() ?: 0) * 3600 + (o.drop(2).take(2).toIntOrNull() ?: 0) * 60
+            if (core.length < 14 || core.any { !it.isDigit() }) 0L
+            else {
+                // Offset "+0200" / "-0300": HHMM -> Sekunden
+                val tzSecs: Int = when {
+                    "+" in s -> s.substringAfterLast("+").let { o ->
+                        (o.take(2).toIntOrNull() ?: 0) * 3600 + (o.drop(2).take(2).toIntOrNull() ?: 0) * 60
+                    }
+                    "-" in s.substring(9.coerceAtMost(s.length)) -> s.substringAfterLast("-").let { o ->
+                        -((o.take(2).toIntOrNull() ?: 0) * 3600 + (o.drop(2).take(2).toIntOrNull() ?: 0) * 60)
+                    }
+                    else -> 0
                 }
-                "-" in s.substring(9.coerceAtMost(s.length)) -> s.substringAfterLast("-").let { o ->
-                    -((o.take(2).toIntOrNull() ?: 0) * 3600 + (o.drop(2).take(2).toIntOrNull() ?: 0) * 60)
-                }
-                else -> 0
+                val y = core.substring(0, 4).toInt()
+                val mo = core.substring(4, 6).toInt()
+                val d = core.substring(6, 8).toInt()
+                val hh = core.substring(8, 10).toInt()
+                val mi = core.substring(10, 12).toInt()
+                val se = core.substring(12, 14).toInt()
+                // XMLTV-Zeit ist LOCAL mit Offset; UTC = local - offset
+                daysFromCivil(y, mo, d) * 86_400_000L +
+                    hh * 3_600_000L + mi * 60_000L + se * 1_000L - tzSecs * 1_000L
             }
-            val fmt = SimpleDateFormat("yyyyMMddHHmmss", Locale.US)
-            fmt.timeZone = TimeZone.getTimeZone("UTC")
-            // XMLTV-Zeit ist LOCAL mit Offset; UTC = local - offset
-            fmt.parse(core)?.time?.minus(tzSecs * 1000L) ?: 0L
         }
     } catch (e: Exception) {
         0L
+    }
+
+    /** Tage seit 1970-01-01 (Howard Hinnant, days_from_civil). */
+    private fun daysFromCivil(y: Int, m: Int, d: Int): Long {
+        val yy = if (m <= 2) y - 1 else y
+        val era = (if (yy >= 0) yy else yy - 399) / 400
+        val yoe = yy - era * 400                                // [0, 399]
+        val doy = (153 * (if (m > 2) m - 3 else m + 9) + 2) / 5 + d - 1  // [0, 365]
+        val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy         // [0, 146096]
+        return era * 146097L + doe - 719_468L
     }
 
     // ---------- Nachschlagen ----------
@@ -475,9 +501,22 @@ object XmltvEpg {
     /** Kanalname normalisieren (Delegation, siehe EpgCore). */
     fun normName(n: String): String = EpgCore.normName(n)
 
-    /** Format "HH:mm" aus epoch */
-    fun hhmm(epoch: Long): String =
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epoch))
+    /**
+     * Format "HH:mm" aus epoch. Der SimpleDateFormat wird pro Thread
+     * wiederverwendet (ThreadLocal, weil SDF nicht thread-safe ist) —
+     * ein neues Objekt pro UI-Zeile war purer Abfall (Bug-Report P2-19).
+     * Bei Locale-Wechsel wird die Instanz neu gebaut.
+     */
+    private val hhmmCache = ThreadLocal<Pair<Locale, SimpleDateFormat>>()
+    fun hhmm(epoch: Long): String {
+        val loc = Locale.getDefault()
+        var entry = hhmmCache.get()
+        if (entry == null || entry.first != loc) {
+            entry = loc to SimpleDateFormat("HH:mm", loc)
+            hhmmCache.set(entry)
+        }
+        return entry.second.format(Date(epoch))
+    }
 
     /** Nur den Zusatz-Link-Cache verwerfen (Adresse hat sich geaendert). */
     fun clearExtraFile(ctx: Context) {

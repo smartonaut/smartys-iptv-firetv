@@ -32,6 +32,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Zweite VOD-Quelle und Kameras brauchen je einen kleinen Speicher.
         Jellyfin.init(getApplication())
         Kameras.init(getApplication())
+        // Downloads persistieren nur noch id/Datei/Fortschritt — die URL enthaelt
+        // das Line-Passwort und wird beim Resume hieraus neu gebaut (Bug-Report P2-14).
+        VodDownloader.urlProvider = { item -> downloadUrlFor(item) }
     }
 
     var state by mutableStateOf<AppState>(AppState.NeedsLogin)
@@ -79,7 +82,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         vodLoading = true; vodError = null
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val cats = withTimeout(60000) { a.vodCategories(c.user, c.pass) }
+                val cats = XtreamSanitize.categories(withTimeout(60000) { a.vodCategories(c.user, c.pass) })
                 android.util.Log.d("SmartysIPTV", "loadVod: Kategorien=${cats.size}")
                 // Ausgeblendete Gruppen werden gar nicht erst angeboten.
                 val hidden = CategoryPrefs.hiddenIds("movies")
@@ -119,11 +122,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     withContextMain { vodMovies = filme; vodCatLoading = false }
                     return@launch
                 }
-                val movies = withTimeout(120000) {
+                val movies = XtreamSanitize.vod(withTimeout(120000) {
                     a.vodStreams(c.user, c.pass, categoryId = catId)
-                }
+                })
                 val catName = vodCategories.firstOrNull { it.id == catId }?.name ?: ""
-                movies.forEach { it.categoryName = catName }
+                // Provider-Index setzen: Film-URLs muessen spaeter die RICHTIGE
+                // Line bauen (Multi-Line, Bug-Report P2-5).
+                val pidx = providerIndexOf(c)
+                movies.forEach { it.categoryName = catName; it.providerIndex = pidx }
                 android.util.Log.d("SmartysIPTV", "loadVodCategory($catId): ${movies.size} Filme")
                 withContextMain { vodMovies = movies }
             } catch (e: Exception) {
@@ -144,15 +150,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         android.util.Log.d("SmartysIPTV", "loadSeries: START")
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val cats = withTimeout(30000) { a.seriesCategories(c.user, c.pass) }
+                val cats = XtreamSanitize.categories(withTimeout(30000) { a.seriesCategories(c.user, c.pass) })
                 android.util.Log.d("SmartysIPTV", "loadSeries: Kategorien=${cats.size}")
-                val shows = withTimeout(180000) { a.seriesStreams(c.user, c.pass) }
+                val shows = XtreamSanitize.series(withTimeout(180000) { a.seriesStreams(c.user, c.pass) })
                 android.util.Log.d("SmartysIPTV", "loadSeries: Serien=${shows.size}")
                 val catNames = cats.associate { it.id to it.name }
                 // Ausgeblendete Gruppen gar nicht erst in den Zustand uebernehmen.
                 val hidden = CategoryPrefs.hiddenIds("series")
                 val showsClean = shows.filter { it.categoryId !in hidden }
-                showsClean.forEach { it.categoryName = catNames[it.categoryId] ?: "" }
+                // Provider-Index der Serie setzen (Multi-Line, Bug-Report P2-5).
+                val pidx = providerIndexOf(c)
+                showsClean.forEach { it.categoryName = catNames[it.categoryId] ?: ""; it.providerIndex = pidx }
                 android.util.Log.d("SmartysIPTV", "loadSeries: sichtbar=${showsClean.size} (ausgeblendet ${shows.size - showsClean.size})")
                 val jfSerien = Jellyfin.gespeichert()?.let { runCatching { Jellyfin.serien(it) }.getOrNull() } ?: emptyList()
                 withContextMain {
@@ -224,17 +232,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Serien-Episoden (Staffeln) einer Serie laden. */
-    suspend fun fetchSeriesInfo(seriesId: String): SeriesInfo? {
+    /** Serien-Episoden (Staffeln) einer Serie laden — bei IHREM Provider. */
+    suspend fun fetchSeriesInfo(show: SeriesStream): SeriesInfo? {
         // Jellyfin-Serien haben ihre Folgen nicht bei Xtream.
-        if (seriesId.startsWith("jf:")) {
+        if (show.seriesId.startsWith("jf:")) {
             val jf = Jellyfin.gespeichert() ?: return null
-            return runCatching { Jellyfin.folgen(jf, seriesId) }.getOrNull()
+            return runCatching { Jellyfin.folgen(jf, show.seriesId) }.getOrNull()
         }
         return runCatching {
-            val c = creds ?: return@runCatching null
-            val a = api ?: return@runCatching null
-            withTimeout(15000) { a.seriesInfo(c.user, c.pass, seriesId = seriesId) }
+            // Serie gehoert moeglicherweise zur zweiten Line — creds/api des
+            // providerIndex verwenden (Bug-Report P2-5).
+            val c = providerAt(show.providerIndex) ?: return@runCatching null
+            val a = apis.getOrNull(show.providerIndex) ?: api ?: return@runCatching null
+            XtreamSanitize.episodes(withTimeout(15000) { a.seriesInfo(c.user, c.pass, seriesId = show.seriesId) })
         }.getOrNull()
     }
 
@@ -300,6 +310,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return c.streamUrl(channel.streamId, "ts")
     }
 
+    // ---------- Zentrale URL-Bauer Multi-Provider (Bug-Report P2-5) ----------
+
+    /** Index dieser Line in allProviders (0 = primaer, wenn unbekannt). */
+    private fun providerIndexOf(c: CredStore.Creds): Int {
+        val i = allProviders.indexOfFirst { it.key == c.key }
+        return if (i >= 0) i else 0
+    }
+
+    /**
+     * Line des gegebenen Provider-Index; Fallback auf die primaere Line.
+     * Alle Inhalte tragen beim Laden ihren providerIndex — URLs, die immer aus
+     * `creds` gebaut werden, liefern bei mehr als einer Line 403/leere Streams.
+     */
+    fun providerAt(index: Int): CredStore.Creds? = allProviders.getOrNull(index) ?: creds
+
+    /** Film-URL ueber die EIGENE Line des Films (Jellyfin-Präfix wird beruecksichtigt). */
+    fun movieUrlFor(movie: VodStream): String =
+        Jellyfin.filmUrl(providerAt(movie.providerIndex), movie.streamId, movie.containerExtension)
+
+    /** Episoden-URL ueber die EIGENE Line der Serie. */
+    fun episodeUrlFor(show: SeriesStream, ep: SeriesEpisode): String =
+        Jellyfin.folgeUrl(providerAt(show.providerIndex), ep.id, ep.containerExtension)
+
+    /**
+     * Download-URL aus dem persistierten Eintrag zurueckgewinnen: die URL selbst
+     * liegt wegen ihrer Credentials nicht mehr in den Prefs (Bug-Report P2-14),
+     * Provider-Index und Dateiendung reichen zum Neubauen.
+     */
+    fun downloadUrlFor(d: DownloadItem): String? {
+        val ext = d.fileName.substringAfterLast('.', "").takeIf { it.isNotBlank() }
+        return when {
+            d.id.startsWith("movie:") ->
+                Jellyfin.filmUrl(providerAt(d.providerIndex), d.id.removePrefix("movie:"), ext)
+            d.id.startsWith("series:") ->
+                Jellyfin.folgeUrl(providerAt(d.providerIndex), d.id.removePrefix("series:"), ext)
+            else -> null
+        }
+    }
+
     // ---------- EPG-Cache ----------
     // mutableStateMapOf => Compose recomponiert die Zeile automatisch, sobald das EPG ankommt.
     val epgCache = mutableStateMapOf<String, List<EpgEntry>>()
@@ -311,12 +360,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val id = channel.streamId
         if (epgCache.containsKey(id)) return
         if (!epgInFlight.add(id)) return
-        val c = creds ?: run { epgInFlight.remove(id); return }
+        // Short-EPG vom EIGENEN Provider des Kanals: die primaere Line kennt die
+        // streamId der zweiten Line nicht — Ergebnis war leeres/falsches EPG
+        // (Bug-Report P2-5; streamUrlFor/tsUrlFor machten es bereits richtig).
+        val c = allProviders.getOrNull(channel.providerIndex) ?: creds ?: run { epgInFlight.remove(id); return }
+        val a = apis.getOrNull(channel.providerIndex) ?: api ?: run { epgInFlight.remove(id); return }
         viewModelScope.launch(Dispatchers.IO) {
             epgSemaphore.withPermit {
                 try {
                     val epg = withTimeout(8000) {
-                        api?.shortEpg(c.user, c.pass, streamId = id)
+                        a.shortEpg(c.user, c.pass, streamId = id)
                     }
                     // Xtream liefert Titel/Description base64-kodiert
                     val list = (epg?.epgListings.orEmpty()).map { e ->
@@ -485,11 +538,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     } catch (e: Exception) { xt }
 
     fun login(url: String, user: String, pass: String, onResult: (Boolean, String?) -> Unit) {
-        android.util.Log.d("SmartysIPTV", "login() gestartet: url=$url user=$user")
+        android.util.Log.d("SmartysIPTV", "login() gestartet: ${LogMask.url(url)} user=${LogMask.user(user)}")
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val clean = url.trim().trimEnd('/')
-                android.util.Log.d("SmartysIPTV", "baue Retrofit für $clean")
+                android.util.Log.d("SmartysIPTV", "baue Retrofit für ${LogMask.url(clean)}")
                 val retrofit = Retrofit.Builder()
                     .baseUrl("$clean/")
                     .addConverterFactory(GsonConverterFactory.create())
@@ -497,7 +550,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val testApi = retrofit.create(XtreamApi::class.java)
 
                 val auth = withTimeout(12000) { testApi.auth(user, pass) }
-                android.util.Log.d("SmartysIPTV", "auth ok: status=${auth.userInfo.status} user=${auth.userInfo.username}")
+                android.util.Log.d("SmartysIPTV", "auth ok: status=${auth.userInfo.status}")
                 if (auth.userInfo.username != user) {
                     withContextMain { onResult(false, "Panel antwortete, aber Login fehlgeschlagen") }
                     return@launch
@@ -662,8 +715,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (boundIdx != null && idx != boundIdx) return@forEachIndexed
                     val a = apis.getOrNull(idx) ?: return@forEachIndexed
                     try {
-                        val cats = withTimeout(30000) { a.liveCategories(c.user, c.pass) }
-                        val streams = withTimeout(60000) { a.liveStreams(c.user, c.pass) }
+                        val cats = XtreamSanitize.categories(withTimeout(30000) { a.liveCategories(c.user, c.pass) })
+                        val streams = XtreamSanitize.live(withTimeout(60000) { a.liveStreams(c.user, c.pass) })
                         val catNames = cats.associate { it.id to it.name }
                         streams.forEach {
                             it.categoryName = catNames[it.categoryId] ?: ""
@@ -673,7 +726,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 mutableListOf<Category>().apply { addAll(cats) })
                     } catch (e: Exception) {
                         android.util.Log.w("SmartysIPTV",
-                                "loadContent: Line $idx (${c.url}) fehlgeschlagen, wird übersprungen: ${e.message}")
+                                "loadContent: Line $idx (${LogMask.url(c.url)}) fehlgeschlagen, wird übersprungen: ${e.message}")
                     }
                 }
                 val all: MutableList<LiveStream> = mutableListOf()
@@ -906,7 +959,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val payload = org.json.JSONObject()
             .put("mac", mac)
             .put("message", message)
-            .put("app_version", "0.2")
+            .put("app_version", BuildConfig.VERSION_NAME)
         val conn = java.net.URL("https://panel.smartys.tech/api/v1/support")
             .openConnection() as javax.net.ssl.HttpsURLConnection
         conn.requestMethod = "POST"

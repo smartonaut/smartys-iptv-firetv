@@ -13,7 +13,6 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
-
 /**
  * Live-TV-Aufnahme: MPEG-TS-Stream direkt auf Disk schreiben.
  *
@@ -32,6 +31,9 @@ import java.util.concurrent.TimeUnit
 object Recorder {
 
     private const val TAG = "SmartysIPTV-Recorder"
+
+    /** Alle so vielen Bytes Schreibvolumen die Platte pruefen (P3-25). */
+    private const val DISK_CHECK_INTERVAL = 100L * 1024 * 1024
 
     private var job: Job? = null
     private var targetFile: File? = null
@@ -81,16 +83,18 @@ object Recorder {
     private suspend fun download(ctx: Context, url: String, channelName: String, file: File) {
         val client = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
-            // Lese-Timeout bewusst lang: ein Live-Stream liefert laufend Daten,
-            // kurze Stalls dürfen die Aufnahme nicht killen. 0 = kein Timeout.
-            .readTimeout(0, TimeUnit.MILLISECONDS)
+            // Lese-Timeout nicht mehr 0 (unendlich): ein stiller Stream-Abbruch
+            // ließ die Aufnahme sonst ewig "laufend" erscheinen, ohne Fehler.
+            // 30 s ohne ein einziges Byte ist bei Live-TS definitiv tot
+            // (Bug-Report P3-25).
+            .readTimeout(30, TimeUnit.SECONDS)
             .build()
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "SmartysIPTV/1.0")
             .build()
 
-        Log.i(TAG, "Aufnahme start: $channelName -> ${file.name} ($url)")
+        Log.i(TAG, "Aufnahme start: $channelName -> ${file.name} (${LogMask.url(url)})")
 
         withContext(Dispatchers.IO) {
             try {
@@ -105,15 +109,32 @@ object Recorder {
                         file.delete()
                         return@withContext
                     }
+                    // Vorlauf-Prüfung: volle Platte waehrend der Aufnahme killt
+                    // auch andere Apps — lieber vorher abbrechen (P3-25).
+                    val minFree = 200L * 1024 * 1024
+                    if ((file.parentFile?.usableSpace ?: Long.MAX_VALUE) < minFree) {
+                        Log.e(TAG, "Zu wenig Speicher — AufnahmeStart abgebrochen")
+                        file.delete()
+                        return@withContext
+                    }
                     body.byteStream().use { input ->
                         FileOutputStream(file).use { out ->
                             val buf = ByteArray(64 * 1024)
                             var total = 0L
+                            var nextDiskCheck = DISK_CHECK_INTERVAL
                             while (isActive) {
                                 val n = input.read(buf)
                                 if (n < 0) break
                                 out.write(buf, 0, n)
                                 total += n
+                                if (total >= nextDiskCheck) {
+                                    nextDiskCheck += DISK_CHECK_INTERVAL
+                                    if ((file.parentFile?.usableSpace ?: Long.MAX_VALUE) < minFree) {
+                                        out.flush()
+                                        Log.e(TAG, "Speicher volllaufend — Aufnahme gestoppt (${total / 1024 / 1024} MB)")
+                                        break
+                                    }
+                                }
                             }
                             Log.i(TAG, "Aufnahme fertig: ${file.name} (${total / 1024 / 1024} MB)")
                         }
@@ -124,7 +145,9 @@ object Recorder {
                 Log.i(TAG, "Aufnahme abgebrochen: ${file.name} (${file.length() / 1024 / 1024} MB)")
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Aufnahme-Fehler: ${e.message}")
+                // simpleName statt message: OkHttp-Fehlermeldungen koennen die
+                // URL (und damit Line-Credentials) enthalten (Bug-Report P2-4).
+                Log.e(TAG, "Aufnahme-Fehler: ${e.javaClass.simpleName}")
                 if (file.length() == 0L) file.delete()
             }
         }
